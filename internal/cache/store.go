@@ -24,6 +24,7 @@ type OCIStore struct {
 	target     oras.Target
 	stagingDir string
 	localRoot  string
+	readOnly   bool
 	ttl        *time.Duration
 }
 
@@ -78,6 +79,73 @@ func NewLocalStore(ctx context.Context, root, stagingDir string, ttl *time.Durat
 	return &OCIStore{target: target, stagingDir: stagingDir, localRoot: root, ttl: ttl}, nil
 }
 
+// NewLocalReadOnlyStore opens an existing layout without creating directories,
+// lock files or OCI metadata. An absent source is an ordinary cache miss.
+func NewLocalReadOnlyStore(ctx context.Context, root, stagingDir string, ttl *time.Duration) (*OCIStore, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if root == "" {
+		return nil, errors.New("empty cache layout path")
+	}
+	if err := checkStaging(stagingDir); err != nil {
+		return nil, err
+	}
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(root); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrMiss
+		}
+		return nil, err
+	}
+	target, release, err := openReadOnlyLocalTarget(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return &OCIStore{target: target, localRoot: root, readOnly: true, stagingDir: stagingDir, ttl: ttl}, nil
+}
+
+// Existing Coopr writers update index.json in place under this lock. Readers
+// share an existing lock without creating it. An unmanaged layout without one
+// remains a validated snapshot; concurrent external changes may produce a miss
+// or validation error, never admission of unchecked bytes.
+func openReadOnlyLocalTarget(ctx context.Context, root string) (oras.Target, func(), error) {
+	release := func() {}
+	lock := flock.New(filepath.Join(root, ".coopr-cache.lock"), flock.SetFlag(os.O_RDONLY))
+	locked, err := lock.TryRLockContext(ctx, 25*time.Millisecond)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, nil, err
+	}
+	if err == nil {
+		if !locked {
+			return nil, nil, errors.New("cache layout read lock not acquired")
+		}
+		release = func() { _ = lock.Unlock() }
+	}
+	target, err := orasoci.NewFromFS(ctx, os.DirFS(root))
+	if err != nil {
+		release()
+		if errors.Is(err, os.ErrNotExist) {
+			err = ErrMiss
+		}
+		return nil, nil, err
+	}
+	return readOnlyCacheTarget{target}, release, nil
+}
+
+type readOnlyCacheTarget struct{ oras.ReadOnlyTarget }
+
+func (readOnlyCacheTarget) Push(context.Context, v1.Descriptor, io.Reader) error {
+	return errors.New("cache source is read-only")
+}
+func (readOnlyCacheTarget) Tag(context.Context, v1.Descriptor, string) error {
+	return errors.New("cache source is read-only")
+}
+
 func NewRegistryStore(resolver *oci.Resolver, repository, stagingDir string, ttl *time.Duration) (*OCIStore, error) {
 	if err := checkStaging(stagingDir); err != nil {
 		return nil, err
@@ -110,6 +178,9 @@ func checkStaging(dir string) error {
 // cross-process lock. ORAS keeps its index in memory and writes the complete
 // index on Tag, so a persistent target would lose another process's tags.
 func (s *OCIStore) operationTarget(ctx context.Context) (oras.Target, func(), error) {
+	if s.readOnly {
+		return openReadOnlyLocalTarget(ctx, s.localRoot)
+	}
 	if s.localRoot == "" {
 		return s.target, func() {}, nil
 	}

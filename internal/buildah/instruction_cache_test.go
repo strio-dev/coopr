@@ -2,6 +2,8 @@ package buildah
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -482,5 +484,23 @@ func TestCopyAddCacheKeyUsesMeasuredInputInsteadOfStorageHandle(t *testing.T) {
 				t.Fatalf("unmeasured input cacheable: %t %v", cacheable, err)
 			}
 		})
+	}
+}
+
+func TestReadOnlyPortableCacheMissLeavesPathAbsent(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "absent-cache")
+	portable, err := newPortableInstructionCache(t.Context(), PlanOptions{CacheFrom: []CacheSpec{{Transport: "oci-layout", Reference: root}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if portable == nil {
+		t.Fatal("missing portable cache")
+	}
+	defer func() { _ = portable.close() }()
+	if len(portable.readStores) != 0 || portable.stats.Errors != 0 {
+		t.Fatalf("absent source should be an ordinary miss: %+v", portable.stats)
+	}
+	if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("read-only cache path was created: %v", err)
 	}
 }

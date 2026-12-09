@@ -88,6 +88,40 @@ func TestImagesFilteringFormattingAndInspectPartialSuccess(t *testing.T) {
 			t.Fatalf("JSON truncated image ID: %+v", row)
 		}
 	}
+	// JSON takes precedence over quiet; quiet preserves each selected sort and
+	// deduplicates the two public alpha tags after sorting.
+	code, quietJSON, stderr := runCommand("images", "--quiet", "--format", "json")
+	var quietRows []struct {
+		ID     string `json:"Id"`
+		Size   int64
+		Labels map[string]string
+	}
+	if code != 0 || json.Unmarshal([]byte(quietJSON), &quietRows) != nil || len(quietRows) != 3 {
+		t.Fatalf("quiet JSON: %d %q %q", code, quietJSON, stderr)
+	}
+	for _, row := range quietRows {
+		if row.Size == 0 || row.Labels["test"] == "" {
+			t.Fatalf("quiet JSON lost metadata: %+v", row)
+		}
+	}
+	for _, sort := range []string{"created", "id", "repository", "size", "tag"} {
+		code, expected, stderr := runCommand("images", "--sort", sort, "--format", "{{.ID}}")
+		if code != 0 {
+			t.Fatalf("sort %s: %q", sort, stderr)
+		}
+		seen := map[string]bool{}
+		var want []string
+		for _, id := range strings.Fields(expected) {
+			if !seen[id] {
+				want = append(want, id)
+				seen[id] = true
+			}
+		}
+		code, got, stderr := runCommand("images", "--sort", sort, "--quiet")
+		if code != 0 || strings.TrimSpace(got) != strings.Join(want, "\n") {
+			t.Fatalf("quiet sort %s: got %d %q %q, want %v", sort, code, got, stderr, want)
+		}
+	}
 	code, out, stderr = runCommand("image", "inspect", "alpha", "missing", "beta", "--format", "{{.Config.Labels.test}}")
 	if code == 0 || strings.TrimSpace(out) != "alpha\nbeta" || !strings.Contains(stderr, "missing") {
 		t.Fatalf("partial inspect: %d %q %q", code, out, stderr)

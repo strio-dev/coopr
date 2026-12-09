@@ -283,6 +283,7 @@ jobs:
       - name: Collect source archive and checksums
         if: steps.state.outputs.published != 'true'
         run: |
+          nix build --no-link --no-update-lock-file --print-build-logs path:.#checks.x86_64-linux.release-source
           nix build --out-link result-sources --no-update-lock-file --print-build-logs path:.#release-source
           cp result-sources/*.tar.gz dist/
           (cd dist && nix develop --no-update-lock-file path:..#release --command sha256sum ./*.tar.gz > SHA256SUMS)

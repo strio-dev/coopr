@@ -58,6 +58,10 @@ main() {
     (cd "$temp_dir" && sha256sum -c checksum)
     tar -xzf "$temp_dir/$asset" -C "$temp_dir"
     chmod -R u+w "$temp_dir"
+    for required in coopr LICENSE libexec/coopr/coopr-run-sequence; do
+        [ -f "$temp_dir/$required" ] || fail "Unsupported release archive: missing $required. Use a release with the complete CLI and sequence-helper layout (such as 0.6.0 or newer)."
+    done
+    [ -d "$temp_dir/third-party" ] || fail 'Unsupported release archive: missing third-party license directory.'
     $sudo_cmd mkdir -p "$prefix/bin" "$prefix/share/licenses/coopr"
     $sudo_cmd cp -R "$temp_dir/third-party" "$prefix/share/licenses/coopr/"
     $sudo_cmd install -m 644 "$temp_dir/LICENSE" "$prefix/share/licenses/coopr/LICENSE"

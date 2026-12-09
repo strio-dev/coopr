@@ -45,6 +45,9 @@ type PlanOptions struct {
 	// Execution options and caches remain owned by each executor.
 	componentParent *graphExecutor
 
+	// StreamStdin marks an invocation-owned stream whose bytes are outside cache identities.
+	StreamStdin bool
+
 	Lifecycle       LifecycleControls
 	Store           StoreOptions
 	ContextPrepared bool // The caller owns the disposable build context.

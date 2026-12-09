@@ -3,7 +3,9 @@
   nix2container,
   coopr,
   artifact ? "image",
-  exporter ? pkgs.callPackage ./exporter.nix { },
+  exporter ? pkgs.callPackage ./exporter.nix {
+    go_1_27 = pkgs.callPackage ./go.nix { };
+  },
 }:
 {
   name,

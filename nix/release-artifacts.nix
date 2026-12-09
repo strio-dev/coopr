@@ -62,6 +62,7 @@ in
           pkgs.gnutar
           pkgs.gzip
           pkgs.binutils
+          coopr-static.go
         ];
       }
       ''
@@ -69,6 +70,11 @@ in
         tar -xzf ${binary}/coopr-linux-${arch}.tar.gz -C package
         cmp package/coopr ${coopr-static}/bin/coopr
         cmp package/libexec/coopr/coopr-run-sequence ${coopr-static}/libexec/coopr/coopr-run-sequence
+        for executable in package/coopr package/libexec/coopr/coopr-run-sequence; do
+          go version -m "$executable" > build-info
+          awk -v expected=${pkgs.lib.escapeShellArg "go${coopr-static.go.version}"} \
+            'NR == 1 { if ($NF != expected) exit 1 }' build-info
+        done
         cmp package/LICENSE ${../LICENSE}
         diff -r package/third-party ${coopr-static}/share/licenses/coopr/third-party
         test -s package/third-party/NOTICE
@@ -103,7 +109,7 @@ in
           pkgs.gzip
           pkgs.regclient.regctl
           pkgs.jq
-          pkgs.go_1_27
+          coopr-static.go
           sourceImage.copyTo
         ];
       }

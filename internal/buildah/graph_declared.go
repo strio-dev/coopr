@@ -79,7 +79,7 @@ func (graph *declaredStageGraph) declare(ctx context.Context, plan *planner.Plan
 		return err
 	}
 	options, output := graph.options, graph.options.Output
-	forceAll := graph.observing || bindings != nil || options.NoCache || options.Lifecycle.NoLayers || options.Lifecycle.KeepIntermediate || options.Lifecycle.KeepFailed || options.Lifecycle.BuildUnusedStages || len(options.RunControls.Volumes) != 0 || len(options.RunControls.Devices) != 0 || output.Squash || output.SquashAll || len(output.SBOM) != 0 || output.ConfidentialWorkload.Convert
+	forceAll := options.StreamStdin || graph.observing || bindings != nil || options.NoCache || options.Lifecycle.NoLayers || options.Lifecycle.KeepIntermediate || options.Lifecycle.KeepFailed || options.Lifecycle.BuildUnusedStages || len(options.RunControls.Volumes) != 0 || len(options.RunControls.Devices) != 0 || output.Squash || output.SquashAll || len(output.SBOM) != 0 || output.ConfidentialWorkload.Convert
 	immutable := !options.Lifecycle.NoLayers && !options.Lifecycle.KeepFailed && len(options.RunControls.Volumes) == 0 && bindings == nil && len(plan.Contexts) == 0 && len(options.TransientRunMounts) == 0 && !planUsesWritableContext(plan, nil)
 	forced := map[string]bool{}
 	sources := map[string]map[string]digest.Digest{}

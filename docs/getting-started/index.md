@@ -45,10 +45,10 @@ The Podman check does not verify every Coopr build prerequisite. See [security a
 
 ### Install a specific version
 
-Pass a published release tag to the installer:
+Pass a published release tag to the installer. The current installer requires the complete archive layout shipped with 0.6.0 and newer, including the sequence helper and license files:
 
 ```sh
-curl -fsSL https://coopr.strio.dev/install.sh | sh -s -- 0.2.0
+curl -fsSL https://coopr.strio.dev/install.sh | sh -s -- 0.6.0
 ```
 
 You can also download binary archives from [GitHub releases](https://github.com/strio-dev/coopr/releases). Extract the complete archive and keep its accompanying `libexec/` directory beside `coopr`; RUN blocks with multiple commands require its helper. The installer handles this layout automatically.

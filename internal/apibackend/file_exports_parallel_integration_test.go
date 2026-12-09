@@ -1,6 +1,7 @@
 package apibackend
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -22,8 +23,12 @@ func TestPublicClientNativeSelectedFileExportsFromParallelStages(t *testing.T) {
 		{ID: "left", From: api.Source{Image: "scratch"}, Operations: []api.Operation{{Kind: "copy", Sources: []string{"left"}, Destination: "/report"}}},
 		{ID: "right", From: api.Source{Image: "scratch"}, Operations: []api.Operation{{Kind: "copy", Sources: []string{"right"}, Destination: "/report"}}},
 	}}
+	alias := filepath.Join(f.root, "reports-alias")
+	if err := os.Symlink(f.root, alias); err != nil {
+		t.Fatal(err)
+	}
 	r.Options.Output.Exports = []api.FileExport{
-		{Source: "/report", Destination: filepath.Join(f.root, "right-report")},
+		{Source: "/report", Destination: filepath.Join(alias, "right-report")},
 		{State: "left", Source: "/report", Destination: filepath.Join(f.root, "left-report")},
 	}
 	result, err := c.Execute(t.Context(), r, client.StreamOptions{})

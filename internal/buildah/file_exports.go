@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +39,11 @@ func ValidateFileExports(exports []api.FileExport) error {
 		if !filepath.IsAbs(export.Destination) || strings.ContainsRune(export.Destination, 0) {
 			return fmt.Errorf("export %d destination must be an absolute host path", i)
 		}
+		for _, part := range strings.Split(export.Destination, string(filepath.Separator)) {
+			if part == ".." {
+				return fmt.Errorf("export %d destination must not contain parent components", i)
+			}
+		}
 		for _, previous := range exports[:i] {
 			if pathsOverlap(previous.Destination, export.Destination) {
 				return errors.New("selected export destinations overlap")
@@ -50,35 +56,43 @@ func ValidateFileExports(exports []api.FileExport) error {
 // ValidateFileExportResources rejects selected outputs that overlap each other
 // or caller-owned inputs, including through aliases in host paths.
 func ValidateFileExportResources(exports []api.FileExport, resources ...string) error {
+	_, err := ResolveFileExportResources(exports, resources...)
+	return err
+}
+
+// ResolveFileExportResources returns a private export list bound to the same
+// canonical destinations used for resource admission. Keep the caller's list
+// separately for public receipts.
+func ResolveFileExportResources(exports []api.FileExport, resources ...string) ([]api.FileExport, error) {
 	if err := ValidateFileExports(exports); err != nil {
-		return err
+		return nil, err
 	}
-	destinations := make([]string, 0, len(exports))
-	for _, export := range exports {
-		destination, err := canonicalStorePath(export.Destination)
+	resolved := slices.Clone(exports)
+	for i := range resolved {
+		destination, err := canonicalStorePath(resolved[i].Destination)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		for _, previous := range destinations {
-			if pathsOverlap(previous, destination) {
-				return errors.New("selected export destinations overlap")
+		for _, previous := range resolved[:i] {
+			if pathsOverlap(previous.Destination, destination) {
+				return nil, errors.New("selected export destinations overlap")
 			}
 		}
-		destinations = append(destinations, destination)
+		resolved[i].Destination = destination
 		for _, resource := range resources {
 			if resource == "" {
 				continue
 			}
 			resource, err := canonicalStorePath(resource)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if pathsOverlap(destination, resource) {
-				return errors.New("selected export overlaps an execution resource or output")
+				return nil, errors.New("selected export overlaps an execution resource or output")
 			}
 		}
 	}
-	return nil
+	return resolved, nil
 }
 
 func skippedFileExports(exports []api.FileExport, reason string) []api.ExportResult {

@@ -63,7 +63,7 @@ in
       GOPROXY = "https://proxy.golang.org|direct";
     };
   };
-  vendorHash = "sha256-ejO/r+YKjsJZPMDF/cK6qIWvhHimSOmkPhGaNcSScIY=";
+  vendorHash = "sha256-GE8d3oLEn/iuR2F4+LAtRHuTkx5qViDvGQDxX7PJq7c=";
   subPackages = [ "./cmd/coopr" ];
   ldflags = [ "-X main.version=${version}" ];
   tags = [

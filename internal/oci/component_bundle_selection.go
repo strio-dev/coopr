@@ -205,7 +205,7 @@ func (s *componentBundleSources) matchDeliveryCapture(ctx context.Context, clien
 			continue
 		}
 		if capture.plan == nil {
-			plan, err := client.PlanPush(ctx, capture.path, "coopr.invalid/preflight:bundle", bale.PushOptions{})
+			plan, err := client.PlanPushRoot(ctx, bale.Root{Descriptor: capture.root, Store: capture.store}, nil, capture.path, "coopr.invalid/preflight:bundle", bale.PushOptions{})
 			if err != nil {
 				return err
 			}

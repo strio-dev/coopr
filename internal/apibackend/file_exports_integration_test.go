@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/strio-dev/coopr"
 	"github.com/strio-dev/coopr/api"
 	"github.com/strio-dev/coopr/client"
 	"github.com/strio-dev/coopr/internal/buildah"
@@ -240,5 +242,102 @@ func TestSelectedFileExportsRetainReceiptsAfterOtherOutputFailure(t *testing.T) 
 	}
 	if info, err := os.Stat(r.Options.Output.Exports[0].Destination); err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("reported completed export missing: %v %v", info, err)
+	}
+}
+
+func TestSelectedFileExportsKeepAdmittedDestinationAfterAliasChanges(t *testing.T) {
+	for _, kind := range []string{"execute", "build"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newNativeAPIFixture(t)
+			r := f.request("aliased-export", "", "shared")
+			r.Options.Output.Filesystem = ""
+			r.Program.States[0].Operations = []api.Operation{{Kind: "copy", Sources: []string{"busybox"}, Destination: "/tool"}}
+			if kind == "build" {
+				definition := filepath.Join(f.context, "export.coopr")
+				publicNativeWrite(t, definition, "from \"scratch\" { copy \"busybox\" \"/tool\"; }\n", 0600)
+				r.Kind, r.Program = kind, nil
+				r.Build = &api.Build{Files: []string{definition}, ComponentStoreDir: filepath.Join(f.root, "components")}
+			}
+			parent, redirected := filepath.Join(f.root, "reports"), filepath.Join(f.root, "redirected")
+			for _, directory := range []string{parent, redirected} {
+				if err := os.Mkdir(directory, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			alias := filepath.Join(f.root, "reports-alias")
+			if err := os.Symlink(parent, alias); err != nil {
+				t.Fatal(err)
+			}
+			destination := filepath.Join(alias, "tool")
+			r.Options.Output.Exports = []api.FileExport{{Source: "/tool", Destination: destination}}
+			var changed bool
+			var redirectErr error
+			var redirectOnce sync.Once
+			ctx := api.WithProgressObserver(t.Context(), func(api.OperationProgress) {
+				redirectOnce.Do(func() {
+					changed = true
+					redirectErr = os.Remove(alias)
+					if redirectErr == nil {
+						redirectErr = os.Symlink(redirected, alias)
+					}
+				})
+			})
+			result, err := Execute(ctx, r, io.Discard, io.Discard)
+			if err != nil || !changed || redirectErr != nil {
+				t.Fatalf("export after alias change: result=%+v err=%v changed=%v redirect=%v", result, err, changed, redirectErr)
+			}
+			if len(result.Exports) != 1 || result.Exports[0].Destination != destination || result.Exports[0].Status != "passed" || r.Options.Output.Exports[0].Destination != destination {
+				t.Fatalf("export lost requested destination: result=%+v request=%+v", result.Exports, r.Options.Output.Exports)
+			}
+			if info, err := os.Stat(filepath.Join(parent, "tool")); err != nil || !info.Mode().IsRegular() {
+				t.Fatalf("admitted destination has no exported file: %v %v", info, err)
+			}
+			if _, err := os.Lstat(filepath.Join(redirected, "tool")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("export followed changed alias: %v", err)
+			}
+		})
+	}
+}
+
+func TestDirectExecuteSelectedFileExportReceipt(t *testing.T) {
+	f := newNativeAPIFixture(t)
+	parent := filepath.Join(f.root, "reports")
+	alias := filepath.Join(f.root, "reports-alias")
+	if err := os.Mkdir(parent, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(parent, alias); err != nil {
+		t.Fatal(err)
+	}
+	r := f.request("direct", "", "shared")
+	r.Program.States[0].Operations = []api.Operation{
+		{Kind: "copy", Sources: []string{"busybox"}, Destination: "/report"},
+	}
+	p, err := program(*r.Program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requested := []api.FileExport{{State: "result", Source: "/report", Destination: filepath.Join(alias, "report")}}
+	opts := coopr.Options{
+		ContextDir: f.context, Store: coopr.StoreOptions(r.Options.Store),
+		Runtime: "crun", Isolation: "rootless", Network: "none",
+		Registry: coopr.RegistryOptions{SignaturePolicyPath: f.policy},
+		Output:   coopr.Output{Exports: slices.Clone(requested)},
+	}
+	result, err := coopr.Execute(t.Context(), p, opts)
+	if err != nil || len(result.Exports) != 1 {
+		t.Fatalf("direct export: %+v %v", result, err)
+	}
+	receipt := result.Exports[0]
+	if receipt.State != requested[0].State || receipt.Source != requested[0].Source || receipt.Destination != requested[0].Destination || receipt.Status != "passed" || !slices.Equal(opts.Output.Exports, requested) {
+		t.Fatalf("direct receipt or caller request changed: %+v, %+v", receipt, opts.Output.Exports)
+	}
+	actual, err := os.ReadFile(filepath.Join(parent, "report"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected, err := os.ReadFile(filepath.Join(f.context, "busybox"))
+	if err != nil || !bytes.Equal(actual, expected) {
+		t.Fatalf("direct export bytes differ: %v", err)
 	}
 }

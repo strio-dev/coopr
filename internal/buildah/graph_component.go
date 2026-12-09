@@ -389,7 +389,7 @@ func (executor *graphExecutor) applyComponentOperation(ctx context.Context, call
 		return nil, fmt.Errorf("capture current component caller root: %w", err)
 	}
 	var cacheInputConfig json.RawMessage
-	cacheable := executor.componentCache != nil && (len(executor.componentCache.readStores) != 0 || len(executor.componentCache.writeStores) != 0) && componentCacheEligible(resolved)
+	cacheable := !executor.options.StreamStdin && executor.componentCache != nil && (len(executor.componentCache.readStores) != 0 || len(executor.componentCache.writeStores) != 0) && componentCacheEligible(resolved)
 
 	if cacheable && componentCacheNeedsRuntime(resolved) && (executor.instructionRuntime == "" || len(executor.options.RunControls.Volumes) != 0) {
 		cacheable = false

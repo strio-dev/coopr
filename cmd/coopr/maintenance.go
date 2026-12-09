@@ -160,7 +160,19 @@ func newImageListCommand(use string) *cobra.Command {
 			if len(args) > 0 {
 				filters = append(filters, "reference="+args[0])
 			}
-			images, err := runtime.ListImages(cmd.Context(), &libimage.ListImagesOptions{Filters: filters, SetListData: true})
+			fullMetadata := report.IsJSON(options.format) || (!options.quiet && options.format != "")
+			needSize := fullMetadata || !options.quiet || options.sort == "size"
+			containerCounts := map[string]int{}
+			if fullMetadata {
+				containers, err := backend.Containers()
+				if err != nil {
+					return err
+				}
+				for _, container := range containers {
+					containerCounts[container.ImageID]++
+				}
+			}
+			images, err := runtime.ListImages(cmd.Context(), &libimage.ListImagesOptions{Filters: filters, SetListData: fullMetadata})
 			if err != nil {
 				return err
 			}
@@ -182,31 +194,36 @@ func newImageListCommand(use string) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				size, err := image.Size()
-				if err != nil {
-					return err
+				var size int64
+				if needSize {
+					size, err = image.Size()
+					if err != nil {
+						return err
+					}
 				}
-				labels, err := image.Labels(cmd.Context())
-				if err != nil {
-					return err
+				var labels map[string]string
+				var repoDigests, history []string
+				if fullMetadata {
+					labels, err = image.Labels(cmd.Context())
+					if err != nil {
+						return err
+					}
+					repoDigests, err = image.RepoDigests()
+					if err != nil {
+						return err
+					}
+					repoDigests = slices.DeleteFunc(repoDigests, func(name string) bool { return strings.HasPrefix(name, "coopr.internal/") })
 				}
-				containers, err := image.Containers()
-				if err != nil {
-					return err
+				if fullMetadata || (!options.quiet && options.history) {
+					history = slices.DeleteFunc(slices.Clone(image.NamesHistory()), func(name string) bool { return strings.HasPrefix(name, "coopr.internal/") })
 				}
-				repoDigests, err := image.RepoDigests()
-				if err != nil {
-					return err
-				}
-				repoDigests = slices.DeleteFunc(repoDigests, func(name string) bool { return strings.HasPrefix(name, "coopr.internal/") })
-				history := slices.DeleteFunc(slices.Clone(image.NamesHistory()), func(name string) bool { return strings.HasPrefix(name, "coopr.internal/") })
 				parentID := ""
 				if image.ListData.Parent != nil {
 					parentID = image.ListData.Parent.ID()
 				}
 				dangling := image.ListData.IsDangling != nil && *image.ListData.IsDangling
 				for _, pair := range pairs {
-					rows = append(rows, imageListRow{ParentId: parentID, RepoDigests: repoDigests, Dangling: dangling, history: history, Repository: pair.Name, Tag: pair.Tag, Digest: image.Digest().String(), Names: names, ReadOnly: image.IsReadOnly(), Labels: labels, Containers: len(containers), fullID: image.ID(), created: image.Created(), size: size, noTrunc: options.noTrunc})
+					rows = append(rows, imageListRow{ParentId: parentID, RepoDigests: repoDigests, Dangling: dangling, history: history, Repository: pair.Name, Tag: pair.Tag, Digest: image.Digest().String(), Names: names, ReadOnly: image.IsReadOnly(), Labels: labels, Containers: containerCounts[image.ID()], fullID: image.ID(), created: image.Created(), size: size, noTrunc: options.noTrunc})
 				}
 
 			}

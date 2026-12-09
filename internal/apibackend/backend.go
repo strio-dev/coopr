@@ -43,13 +43,24 @@ func executionError(err error) error {
 }
 
 // Execute retains native literal/program and definition/component semantics.
-func Execute(ctx context.Context, request api.Request, stdout, stderr io.Writer) (api.Result, error) {
+func Execute(ctx context.Context, request api.Request, stdout, stderr io.Writer) (out api.Result, retErr error) {
 	if ctx == nil {
 		return api.Result{}, invalid(errors.New("context is nil"))
 	}
 	if err := ctx.Err(); err != nil {
 		return api.Result{}, executionError(err)
 	}
+	requestedExports := request.Options.Output.Exports
+	request.Options.Output.Exports = slices.Clone(requestedExports)
+	defer func() {
+		// Validation binds native execution to canonical destinations. Public
+		// receipts retain the paths supplied by the caller, including aliases.
+		for i := range out.Exports {
+			if i < len(requestedExports) {
+				out.Exports[i].Destination = requestedExports[i].Destination
+			}
+		}
+	}()
 	if err := validate(request); err != nil {
 		return api.Result{}, invalid(err)
 	}
@@ -446,8 +457,8 @@ func canonical(path string) (string, error) {
 }
 
 func validate(r api.Request) error {
-	if r.Options.Cache.RequireHit && (r.Kind != "execute" && r.Kind != "build" || r.Options.Cache.NoCache || len(r.Options.Cache.RegistryTo) != 0) {
-		return errors.New("requireHit needs an image build with caching enabled and no registry cache writes")
+	if err := buildah.ValidateRequiredCacheHit(r.Kind == "execute" || r.Kind == "build", r.Options.Cache.RequireHit, r.Options.Cache.NoCache, r.Options.Cache.RegistryTo); err != nil {
+		return err
 	}
 	if r.Kind == "component-load" {
 		return validateComponentLoad(r)

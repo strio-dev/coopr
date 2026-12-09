@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/strio-dev/coopr/internal/buildah"
+	"github.com/strio-dev/coopr/internal/buildcontext"
 	"github.com/strio-dev/coopr/internal/oci"
 	"github.com/strio-dev/coopr/internal/transfer"
 
@@ -98,6 +99,36 @@ func (flags buildControlFlags) controls() (buildah.RunControls, error) {
 		NoHosts: flags.NoHosts, NoHostname: flags.NoHostname, CgroupManager: cgroupManager,
 		ConfigModules: configModules, CDISpecDirs: cdiSpecDirs, NetworkConfigDir: networkConfigDir,
 	})
+}
+
+// parsedBuildControls is the conversion shared by image and component builds.
+// Command-specific admission stays with each command.
+type parsedBuildControls struct {
+	run                buildah.RunControls
+	mounts             []buildah.RunMount
+	contexts           []buildcontext.Spec
+	cacheFrom, cacheTo []buildah.CacheSpec
+}
+
+func (flags buildControlFlags) parseBuildControls(native buildahcli.BudResults) (parsedBuildControls, error) {
+	var parsed parsedBuildControls
+	var err error
+	if parsed.run, err = flags.controls(); err != nil {
+		return parsed, err
+	}
+	if parsed.mounts, err = buildah.ParseTransientRunMounts(flags.mounts); err != nil {
+		return parsed, err
+	}
+	if parsed.contexts, err = buildcontext.Parse(native.BuildContext); err != nil {
+		return parsed, err
+	}
+	if parsed.cacheFrom, err = parseCacheSpecs(native.CacheFrom, "src"); err != nil {
+		return parsed, fmt.Errorf("cache-from: %w", err)
+	}
+	if parsed.cacheTo, err = parseCacheSpecs(native.CacheTo, "dest"); err != nil {
+		return parsed, fmt.Errorf("cache-to: %w", err)
+	}
+	return parsed, nil
 }
 
 type registryFlags struct {

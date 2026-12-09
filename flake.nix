@@ -47,8 +47,11 @@
           coopr-sequoia-signing = pkgs.callPackage ./nix/sequoia-helper.nix {
             inherit coopr podman-sequoia;
           };
-          coopr-static = pkgs.callPackage ./nix/package-static.nix { inherit pkgs version; };
-          nix-exporter = pkgs.callPackage ./nix/exporter.nix { };
+          coopr-static = pkgs.callPackage ./nix/package-static.nix {
+            inherit pkgs version;
+            go_1_27 = coopr.go;
+          };
+          nix-exporter = pkgs.callPackage ./nix/exporter.nix { go_1_27 = coopr.go; };
           release-sources = pkgs.callPackage ./nix/release-sources.nix {
             inherit
               pkgs

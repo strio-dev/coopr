@@ -158,3 +158,12 @@ extend { copy "/payload" "/payload" from="bundle" }
 		t.Fatal("retention-only lifecycle settings invalidated package output identity")
 	}
 }
+
+func TestStreamedPackageHasNoReusableKeys(t *testing.T) {
+	for _, noCache := range []bool{false, true} {
+		keys, eligible, err := packageCacheKeys(t.Context(), PlanOptions{StreamStdin: true, NoCache: noCache}, nil, nil, nil, nil)
+		if err != nil || eligible || keys != nil {
+			t.Fatalf("streamed package keys=%v eligible=%v error=%v with no-cache=%v", keys, eligible, err, noCache)
+		}
+	}
+}

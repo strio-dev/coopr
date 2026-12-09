@@ -73,7 +73,7 @@ func (r *Resolver) BundleComponentLayout(ctx context.Context, layout string, roo
 	return r.bundleComponent(ctx, store, root, options)
 }
 
-func (r *Resolver) bundleComponent(ctx context.Context, store *orasoci.ReadOnlyStore, root v1.Descriptor, options ComponentBundleOptions) (bale.CreateResult, error) {
+func (r *Resolver) bundleComponent(ctx context.Context, store *orasoci.ReadOnlyStore, root v1.Descriptor, options ComponentBundleOptions) (_ bale.CreateResult, retErr error) {
 	if err := r.validateComponentGraph(ctx, store, root); err != nil {
 		return bale.CreateResult{}, err
 	}
@@ -92,6 +92,7 @@ func (r *Resolver) bundleComponent(ctx context.Context, store *orasoci.ReadOnlyS
 		return bale.CreateResult{}, errors.New("bundle origin digest differs from the local component root")
 	}
 	sources := newComponentBundleSources()
+	defer func() { retErr = errors.Join(retErr, sources.close()) }()
 	client, err := bale.NewClient(bale.ClientOptions{RepositoryFactory: sources.repository})
 	if err != nil {
 		return bale.CreateResult{}, err
@@ -140,13 +141,22 @@ type componentBundleSources struct {
 }
 
 type componentBundleCapture struct {
-	path string
-	root v1.Descriptor
-	plan *bale.DeliveryPlan
+	path  string
+	root  v1.Descriptor
+	store *bale.LayoutStorage
+	plan  *bale.DeliveryPlan
 }
 
 func newComponentBundleSources() *componentBundleSources {
 	return &componentBundleSources{repositories: map[string]*componentBundleRepository{}, authored: map[bale.ArtifactID]bool{}}
+}
+
+func (s *componentBundleSources) close() error {
+	var err error
+	for _, capture := range s.captures {
+		err = errors.Join(err, capture.store.Close())
+	}
+	return err
 }
 
 func (s *componentBundleSources) open(name string) *componentBundleRepository {
@@ -167,18 +177,14 @@ func (s *componentBundleSources) repository(ctx context.Context, name string) (b
 }
 
 func (s *componentBundleSources) addLayout(ctx context.Context, client *bale.Client, path string) error {
-	report, err := client.InspectLayout(ctx, path)
+	report, store, err := client.OpenInspectedLayout(ctx, path)
 	if err != nil {
 		return err
 	}
 	if report.MetadataOnly {
-		return errors.New("metadata-only capture is not a complete dependency bundle; materialize it with Bale first")
+		return errors.Join(errors.New("metadata-only capture is not a complete dependency bundle; materialize it with Bale first"), store.Close())
 	}
-	store, err := orasoci.NewFromFS(ctx, os.DirFS(path))
-	if err != nil {
-		return err
-	}
-	s.captures = append(s.captures, componentBundleCapture{path: path, root: report.Descriptor})
+	s.captures = append(s.captures, componentBundleCapture{path: path, root: report.Descriptor, store: store})
 	queue := []bale.InspectResult{report}
 	seen := map[digest.Digest]bool{report.Descriptor.Digest: true}
 	for len(queue) > 0 {
@@ -248,7 +254,10 @@ type componentBundleRepository struct {
 	aliasSeen     map[digest.Digest]bool
 }
 
-func (r *componentBundleRepository) addStore(store *orasoci.ReadOnlyStore) {
+func (r *componentBundleRepository) addStore(store interface {
+	content.ReadOnlyStorage
+	content.Resolver
+}) {
 	for _, existing := range r.stores {
 		if existing == store {
 			return

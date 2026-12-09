@@ -405,6 +405,7 @@ func runBuildSupervised(ctx context.Context, plan *planner.Plan, def *definition
 	executableOrigin := currentRunSequenceOrigin()
 	request := planWorkerRequest{
 		workerExecutionOptions: workerExecutionOptions{
+			StreamStdin:      options.Stdin != nil,
 			StreamProgress:   options.Progress != nil,
 			ExecutableOrigin: executableOrigin,
 			Store:            options.Store, ContextDir: options.ContextDir, SourcePolicyFile: options.SourcePolicyFile, SourcePolicy: sourcePolicy, IgnoreFile: options.IgnoreFile,

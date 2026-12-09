@@ -16,7 +16,7 @@ pkgs.mkShell {
     with pkgs;
     [
       coopr
-      go_1_27
+      coopr.go
       (runCommand "coopr-test-busybox" { } ''
         mkdir -p "$out/bin"
         cp ${pkgsStatic.busybox}/bin/busybox "$out/bin/busybox"

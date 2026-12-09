@@ -79,6 +79,7 @@ or `Negotiate(ctx, caps...)` to require features in advance.
 | Explicit RUN network | `run-network` |
 | Explicit native build platform | `build-platform` |
 | Registry cache sources or destinations | `registry-cache` |
+| Require an image cache hit | `cache-require-hit` |
 | Named contexts | `named-contexts` |
 | Image/context/host RUN mounts or persistent cache mount directory | `run-mounts` |
 | Selected file or directory exports | `selected-file-exports` |
@@ -88,6 +89,10 @@ Compatibility depends on the API version and capabilities, not identical client
 and executable version strings. A client caches the service version and
 capabilities; create a new client when restarting or replacing the service.
 `Info` refreshes those values.
+
+Coopr 0.6.0 does not advertise `cache-require-hit`, `selected-file-exports` or
+`optional-oci-output`. For these features, select a service whose `Info(ctx)`
+response advertises the required capabilities.
 
 ## Handle results and cancellation
 

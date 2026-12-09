@@ -7,7 +7,6 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/strio-dev/coopr/internal/build"
 	"github.com/strio-dev/coopr/internal/buildah"
-	"github.com/strio-dev/coopr/internal/buildcontext"
 	"github.com/strio-dev/coopr/internal/oci"
 	"github.com/strio-dev/coopr/internal/transfer"
 	"go.podman.io/buildah/define"
@@ -90,26 +89,11 @@ func newBuildCommandWithGlobals(standalone bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			runControls, err := controls.controls()
+			parsedControls, err := controls.parseBuildControls(native)
 			if err != nil {
 				return err
 			}
-			transientRunMounts, err := buildah.ParseTransientRunMounts(controls.mounts)
-			if err != nil {
-				return err
-			}
-			contexts, err := buildcontext.Parse(native.BuildContext)
-			if err != nil {
-				return err
-			}
-			cacheSources, err := parseCacheSpecs(native.CacheFrom, "src")
-			if err != nil {
-				return fmt.Errorf("cache-from: %w", err)
-			}
-			cacheDestinations, err := parseCacheSpecs(native.CacheTo, "dest")
-			if err != nil {
-				return fmt.Errorf("cache-to: %w", err)
-			}
+
 			if push && len(native.Tag) == 0 {
 				return fmt.Errorf("--push requires --tag")
 			}
@@ -137,7 +121,7 @@ func newBuildCommandWithGlobals(standalone bool) *cobra.Command {
 				executionStdin = cmd.InOrStdin()
 			}
 			result, err := build.Run(cmd.Context(), build.Options{
-				File: files[0], Files: files, Context: resolvedContext, DefinitionsInContext: definitionsInContext, SourcePolicyFile: native.SourcePolicyFile, TransientRunMounts: transientRunMounts, From: native.From, IgnoreFile: native.IgnoreFile,
+				File: files[0], Files: files, Context: resolvedContext, DefinitionsInContext: definitionsInContext, SourcePolicyFile: native.SourcePolicyFile, TransientRunMounts: parsedControls.mounts, From: native.From, IgnoreFile: native.IgnoreFile,
 				Lifecycle:          controls.lifecycle(),
 				DisableCompression: native.DisableCompression, BlobDirectory: blobDirectory, CompressionFormat: native.CompressionFormat, CompressionLevel: compressionLevelValue(cmd, native.CompressionLevel), ForceCompression: forceCompressionValue(cmd, native.ForceCompressionFormat), ConfidentialWorkload: cw,
 				Quiet: native.Quiet, LogFile: native.Logfile, LogSplit: native.LogSplitByPlatform, LogRusage: native.LogRusage && !native.Quiet, RusageLogFile: native.RusageLogFile,
@@ -151,16 +135,16 @@ func newBuildCommandWithGlobals(standalone bool) *cobra.Command {
 				NoCache:          native.NoCache,
 				Network:          network,
 				AddHosts:         addHosts,
-				RunControls:      runControls,
+				RunControls:      parsedControls.run,
 				Jobs:             controls.Jobs,
 				RewriteTimestamp: native.RewriteTimestamp,
 				Platform:         requestedPlatform, Platforms: platforms, Target: native.Target, Format: native.Format, Args: resolvedArgs,
 				AuthFile: registry.authFileOption(cmd), CertDir: registry.certDir, TLSVerify: registry.tlsPolicy(cmd),
 				Credentials: registry.credentials, Retry: registry.retry, RetrySet: cmd.Flags().Changed("retry"), RetryDelay: registry.retryDelay, DecryptionKeys: registry.decryptionKeys, SignaturePolicyPath: commandSignaturePolicy(cmd),
-				CacheFrom: cacheSources, CacheTo: cacheDestinations,
+				CacheFrom: parsedControls.cacheFrom, CacheTo: parsedControls.cacheTo,
 				Secrets: native.Secrets, SSH: native.SSH,
 				Allow:         allow,
-				BuildContexts: contexts,
+				BuildContexts: parsedControls.contexts,
 				Stdin:         cmd.InOrStdin(), RunStdin: executionStdin, Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr(),
 			})
 			if err != nil {
