@@ -5,11 +5,44 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/strio-dev/coopr/api"
 )
+
+func TestFileExportValidationPreservesRequestedDestinations(t *testing.T) {
+	for _, scenario := range []string{"unknown-state", "overlapping"} {
+		t.Run(scenario, func(t *testing.T) {
+			r := request(t)
+			root := filepath.Dir(r.Options.ContextDir)
+			parent := filepath.Join(root, "reports")
+			if err := os.Mkdir(parent, 0700); err != nil {
+				t.Fatal(err)
+			}
+			alias := filepath.Join(root, "reports-alias")
+			if err := os.Symlink(parent, alias); err != nil {
+				t.Fatal(err)
+			}
+			r.Options.Output.Exports = []api.FileExport{{Source: "/report", Destination: filepath.Join(alias, "report")}}
+			if scenario == "overlapping" {
+				r.Options.Output.Exports = append(r.Options.Output.Exports, api.FileExport{Source: "/second", Destination: filepath.Join(parent, "report")})
+			} else {
+				r.Options.Output.Exports[0].State = "missing"
+			}
+			requested := slices.Clone(r.Options.Output.Exports)
+			_, err := Execute(t.Context(), r, nil, nil)
+			var failure *api.Error
+			if !errors.As(err, &failure) || failure.Code != "invalid_request" {
+				t.Fatalf("validation for %s destinations = %v, want invalid_request", scenario, err)
+			}
+			if !slices.Equal(r.Options.Output.Exports, requested) {
+				t.Fatalf("validation changed selected exports: got %+v, want %+v", r.Options.Output.Exports, requested)
+			}
+		})
+	}
+}
 
 func TestUnknownFileExportStateIsInvalidRequest(t *testing.T) {
 	r := request(t)

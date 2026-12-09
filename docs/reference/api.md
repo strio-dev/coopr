@@ -154,8 +154,10 @@ execution remains failed. A failed prerequisite has no selected output
 filesystem and yields skipped receipts. Cancellation or unconfirmed worker
 cleanup prevents publication. Each result entry in `exports` reports `source`,
 `destination`, `status` (`passed`, `failed` or `skipped`), optional `state` and
-optional `error`, in the original request order. Completed prefix exports remain
-available after a later ordinary RUN failure; later unexecuted states are skipped.
+optional `error`, in the original request order. Receipt destinations retain the
+paths supplied in the request, including symlinked parent names. Completed prefix
+exports remain available after a later ordinary RUN failure; later unexecuted
+states are skipped.
 Inspect the receipts even when execution returns an error. Each path is promoted after
 confirmed cleanup without replacing an existing destination. Several exports
 are not a single filesystem transaction.
@@ -256,7 +258,7 @@ For filesystem destinations (`oci`, `oci-archive`, `dir`, `docker-archive`), the
 | --- | --- |
 | `store` | Required absolute nonoverlapping `runRoot` and `graphRoot` for `execute`, `build`, `component` and `publish`, including OCI-layout publication. Omit for `component-load`. Optional `driver`, `driverOptions`. |
 | `output` | Fresh absolute `oci` is required for native `build` and `component`, but optional for typed `execute` with `optional-oci-output`. Optional fresh absolute `filesystem` and selected-file `exports` are independent of OCI output and supported for image builds and typed execution, not components. Parents must already exist. |
-| `cache` | Optional absolute `localDir` and separate private `mountDir`, boolean `noCache`, and independent `registryFrom`/`registryTo` repository arrays. Coopr determines which cached results can be reused. |
+| `cache` | Optional absolute `localDir` and separate private `mountDir`, booleans `noCache` and `requireHit`, and independent `registryFrom`/`registryTo` repository arrays. `requireHit` requires `cache-require-hit`. Coopr determines which cached results can be reused. |
 | `registry` | Optional absolute `authFile`, `certDir`, `signaturePolicyPath`; `pullPolicy`, `tlsVerify`. |
 | `contexts` | Optional mapping of native lowercase context names to existing absolute local directories. `build` and `scratch` are reserved; unknown COPY context names are errors. |
 | `network` | Optional native RUN network default for `execute`, `build` and `component`; requires `run-network`. |

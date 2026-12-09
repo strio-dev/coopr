@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -240,5 +241,59 @@ func TestSelectedFileExportsRetainReceiptsAfterOtherOutputFailure(t *testing.T) 
 	}
 	if info, err := os.Stat(r.Options.Output.Exports[0].Destination); err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("reported completed export missing: %v %v", info, err)
+	}
+}
+
+func TestSelectedFileExportsKeepAdmittedDestinationAfterAliasChanges(t *testing.T) {
+	for _, kind := range []string{"execute", "build"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newNativeAPIFixture(t)
+			r := f.request("aliased-export", "", "shared")
+			r.Options.Output.Filesystem = ""
+			r.Program.States[0].Operations = []api.Operation{{Kind: "copy", Sources: []string{"busybox"}, Destination: "/tool"}}
+			if kind == "build" {
+				definition := filepath.Join(f.context, "export.coopr")
+				publicNativeWrite(t, definition, "from \"scratch\" { copy \"busybox\" \"/tool\"; }\n", 0600)
+				r.Kind, r.Program = kind, nil
+				r.Build = &api.Build{Files: []string{definition}, ComponentStoreDir: filepath.Join(f.root, "components")}
+			}
+			parent, redirected := filepath.Join(f.root, "reports"), filepath.Join(f.root, "redirected")
+			for _, directory := range []string{parent, redirected} {
+				if err := os.Mkdir(directory, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			alias := filepath.Join(f.root, "reports-alias")
+			if err := os.Symlink(parent, alias); err != nil {
+				t.Fatal(err)
+			}
+			destination := filepath.Join(alias, "tool")
+			r.Options.Output.Exports = []api.FileExport{{Source: "/tool", Destination: destination}}
+			var changed bool
+			var redirectErr error
+			var redirectOnce sync.Once
+			ctx := api.WithProgressObserver(t.Context(), func(api.OperationProgress) {
+				redirectOnce.Do(func() {
+					changed = true
+					redirectErr = os.Remove(alias)
+					if redirectErr == nil {
+						redirectErr = os.Symlink(redirected, alias)
+					}
+				})
+			})
+			result, err := Execute(ctx, r, io.Discard, io.Discard)
+			if err != nil || !changed || redirectErr != nil {
+				t.Fatalf("export after alias change: result=%+v err=%v changed=%v redirect=%v", result, err, changed, redirectErr)
+			}
+			if len(result.Exports) != 1 || result.Exports[0].Destination != destination || result.Exports[0].Status != "passed" || r.Options.Output.Exports[0].Destination != destination {
+				t.Fatalf("export lost requested destination: result=%+v request=%+v", result.Exports, r.Options.Output.Exports)
+			}
+			if info, err := os.Stat(filepath.Join(parent, "tool")); err != nil || !info.Mode().IsRegular() {
+				t.Fatalf("admitted destination has no exported file: %v %v", info, err)
+			}
+			if _, err := os.Lstat(filepath.Join(redirected, "tool")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("export followed changed alias: %v", err)
+			}
+		})
 	}
 }
