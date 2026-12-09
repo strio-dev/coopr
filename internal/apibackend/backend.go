@@ -457,8 +457,8 @@ func canonical(path string) (string, error) {
 }
 
 func validate(r api.Request) error {
-	if r.Options.Cache.RequireHit && (r.Kind != "execute" && r.Kind != "build" || r.Options.Cache.NoCache || len(r.Options.Cache.RegistryTo) != 0) {
-		return errors.New("requireHit needs an image build with caching enabled and no registry cache writes")
+	if err := buildah.ValidateRequiredCacheHit(r.Kind == "execute" || r.Kind == "build", r.Options.Cache.RequireHit, r.Options.Cache.NoCache, r.Options.Cache.RegistryTo); err != nil {
+		return err
 	}
 	if r.Kind == "component-load" {
 		return validateComponentLoad(r)

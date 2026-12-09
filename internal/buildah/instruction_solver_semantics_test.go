@@ -44,3 +44,21 @@ func TestInstructionGraphSeparatesBackendSemantics(t *testing.T) {
 		})
 	}
 }
+
+func TestExecutionRevisionSeparatesPreStreamFixResults(t *testing.T) {
+	current, err := componentCacheExecutorSemantics("buildah-v1", "storage@1/image@1", "rootless", "vfs", nil, "crun-v1", "oci")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Exact prior execution document, including field order. Its identity was
+	// shared by stage, instruction, component and package caches before streamed
+	// invocations were excluded from every result publication path.
+	legacy := "buildah-" + digest.FromString(`{"coopr_execution":"coopr-buildah-execution-v10","buildah":"buildah-v1","modules":"storage@1/image@1","isolation":"rootless","driver":"vfs","runtime":"crun-v1","output_format":"oci"}`).Encoded()
+	if current == legacy {
+		t.Fatal("pre-fix execution identity is still reusable")
+	}
+	key := digest.FromString("ordinary build")
+	if instructionGraphNamespacedKey(key, current) == instructionGraphNamespacedKey(key, legacy) {
+		t.Fatal("execution revision reused a pre-fix graph result")
+	}
+}

@@ -11,6 +11,7 @@ import (
 // private workers. Process-local callbacks, resolvers and SystemContext stay
 // outside this record and are reconstructed by each worker's caller.
 type workerExecutionOptions struct {
+	StreamStdin        bool                 `json:"stream_stdin,omitempty"`
 	StreamProgress     bool                 `json:"stream_progress,omitempty"`
 	ExecutableOrigin   string               `json:"executable_origin,omitempty"`
 	ProgressReference  string               `json:"progress_reference,omitempty"`
@@ -56,6 +57,7 @@ type workerExecutionOptions struct {
 
 func (options workerExecutionOptions) planOptions() PlanOptions {
 	return PlanOptions{
+		StreamStdin:             options.StreamStdin,
 		executableOrigin:        options.ExecutableOrigin,
 		ProgressReference:       options.ProgressReference,
 		ProgressPrefix:          options.ProgressPrefix,

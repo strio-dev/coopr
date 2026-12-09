@@ -70,7 +70,7 @@ class InstallerTests(unittest.TestCase):
         }
         self.env.pop("COOPR_INSTALL_PREFIX", None)
 
-    def write_assets(self):
+    def write_assets(self, omit=()):
         checksums = []
         for arch in ("amd64", "arm64"):
             asset = self.root / "assets" / f"coopr-linux-{arch}.tar.gz"
@@ -86,6 +86,8 @@ class InstallerTests(unittest.TestCase):
             ]
             with tarfile.open(asset, "w:gz") as archive:
                 for name, contents, mode in entries:
+                    if name in omit:
+                        continue
                     info = tarfile.TarInfo(name)
                     info.size, info.mode = len(contents), mode
                     archive.addfile(info, io.BytesIO(contents))
@@ -136,6 +138,19 @@ class InstallerTests(unittest.TestCase):
         self.run_installer(success=False)
         self.assertEqual(list((self.root / "system").iterdir()), [])
         self.assertFalse((self.root / "sudo-commands").exists())
+
+    def test_incomplete_archive_preserves_existing_install(self):
+        self.run_installer()
+        binary = self.root / "system/bin/coopr"
+        before = binary.read_bytes()
+        commands = (self.root / "sudo-commands").read_text()
+        for missing in ("coopr", "LICENSE", "libexec/coopr/coopr-run-sequence", "third-party/NOTICE"):
+            with self.subTest(missing=missing):
+                self.write_assets(omit=(missing,))
+                result = self.run_installer("1.2.3", success=False)
+                self.assertIn("Unsupported release archive", result.stderr)
+                self.assertEqual(binary.read_bytes(), before)
+                self.assertEqual((self.root / "sudo-commands").read_text(), commands)
 
     def test_missing_sudo(self):
         tools = self.root / "tools"

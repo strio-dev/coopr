@@ -79,7 +79,8 @@ type Output struct {
 
 // FileExport selects a literal path from a typed program state, or the final
 // output when State is empty. It also captures an ordinary failed RUN there.
-// Destinations are fresh, caller-owned paths, separate from image identity.
+// Destinations are fresh absolute, caller-owned paths without parent (..)
+// components, separate from image identity.
 type FileExport struct {
 	State       string `json:"state,omitempty"`
 	Source      string `json:"source"`

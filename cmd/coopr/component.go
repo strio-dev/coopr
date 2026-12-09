@@ -6,8 +6,6 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/strio-dev/coopr/internal/build"
-	"github.com/strio-dev/coopr/internal/buildah"
-	"github.com/strio-dev/coopr/internal/buildcontext"
 	"github.com/strio-dev/coopr/internal/oci"
 	"github.com/strio-dev/coopr/internal/transfer"
 	buildahcli "go.podman.io/buildah/pkg/cli"
@@ -86,26 +84,11 @@ func newComponentBuildCommandWithGlobals(standalone bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			runControls, err := controls.controls()
+			parsedControls, err := controls.parseBuildControls(native)
 			if err != nil {
 				return err
 			}
-			transientRunMounts, err := buildah.ParseTransientRunMounts(controls.mounts)
-			if err != nil {
-				return err
-			}
-			contexts, err := buildcontext.Parse(native.BuildContext)
-			if err != nil {
-				return err
-			}
-			cacheSources, err := parseCacheSpecs(native.CacheFrom, "src")
-			if err != nil {
-				return fmt.Errorf("cache-from: %w", err)
-			}
-			cacheDestinations, err := parseCacheSpecs(native.CacheTo, "dest")
-			if err != nil {
-				return fmt.Errorf("cache-to: %w", err)
-			}
+
 			if push && len(native.Tag) == 0 {
 				return fmt.Errorf("--push requires --tag")
 			}
@@ -127,17 +110,17 @@ func newComponentBuildCommandWithGlobals(standalone bool) *cobra.Command {
 			}
 			ref, err := build.BuildComponent(cmd.Context(), build.ComponentOptions{
 				Bundle: bundleOptions,
-				File:   files[0], Files: files, Context: resolvedContext, DefinitionsInContext: definitionsInContext, SourcePolicyFile: native.SourcePolicyFile, TransientRunMounts: transientRunMounts, From: native.From, IgnoreFile: native.IgnoreFile, Tags: native.Tag, MetadataFile: native.MetadataFile, Push: push, PullPolicy: pullPolicy, NoCache: native.NoCache, Network: network, AddHosts: addHosts,
+				File:   files[0], Files: files, Context: resolvedContext, DefinitionsInContext: definitionsInContext, SourcePolicyFile: native.SourcePolicyFile, TransientRunMounts: parsedControls.mounts, From: native.From, IgnoreFile: native.IgnoreFile, Tags: native.Tag, MetadataFile: native.MetadataFile, Push: push, PullPolicy: pullPolicy, NoCache: native.NoCache, Network: network, AddHosts: addHosts,
 				Lifecycle: controls.lifecycle(), Quiet: native.Quiet, LogFile: native.Logfile, LogSplit: native.LogSplitByPlatform, LogRusage: native.LogRusage && !native.Quiet, RusageLogFile: native.RusageLogFile,
 				BuildStore:  store,
-				RunControls: runControls, Jobs: controls.Jobs,
+				RunControls: parsedControls.run, Jobs: controls.Jobs,
 				RewriteTimestamp: native.RewriteTimestamp,
 				Timestamp:        timestamp, SourceDateEpoch: epoch, CacheTTL: ttl,
 				Platform: requestedPlatform, Platforms: platforms, Target: native.Target, Args: resolvedArgs,
 				Secrets: native.Secrets, SSH: native.SSH,
 				Allow:         allow,
-				BuildContexts: contexts,
-				CacheFrom:     cacheSources, CacheTo: cacheDestinations,
+				BuildContexts: parsedControls.contexts,
+				CacheFrom:     parsedControls.cacheFrom, CacheTo: parsedControls.cacheTo,
 				AuthFile: registry.authFileOption(cmd), CertDir: registry.certDir, TLSVerify: registry.tlsPolicy(cmd),
 				Credentials: registry.credentials, Retry: registry.retry, RetrySet: cmd.Flags().Changed("retry"), RetryDelay: registry.retryDelay, DecryptionKeys: registry.decryptionKeys, SignaturePolicyPath: commandSignaturePolicy(cmd),
 				Stdin: cmd.InOrStdin(), RunStdin: executionStdin, Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr(),

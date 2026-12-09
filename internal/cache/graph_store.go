@@ -125,6 +125,31 @@ func (s *OCIStore) CanReuseGraph(ctx context.Context, root digest.Digest, curren
 // and complete image graphs have been copied. The caller stages publication
 // until its whole build succeeds, as for the other portable cache formats.
 func (s *OCIStore) PutGraph(ctx context.Context, root digest.Digest, record GraphRecord, layoutPath string) (v1.Descriptor, error) {
+	source, err := orasoci.New(layoutPath)
+	if err != nil {
+		return v1.Descriptor{}, err
+	}
+	return s.putGraph(ctx, root, record, source, nil)
+}
+
+// GraphPublisher reuses verified payload identities only within one invocation's
+// private append-only staging layout. The caller must keep existing blob bytes
+// immutable for its lifetime and use it sequentially. Mutable sources must use
+// OCIStore.PutGraph instead. Destination validation is never shared.
+type GraphPublisher struct {
+	source   oras.Target
+	verified map[digest.Digest]v1.Descriptor
+}
+
+func NewGraphPublisher(source oras.Target) *GraphPublisher {
+	return &GraphPublisher{source: source, verified: map[digest.Digest]v1.Descriptor{}}
+}
+
+func (p *GraphPublisher) PutGraph(ctx context.Context, store *OCIStore, root digest.Digest, record GraphRecord) (v1.Descriptor, error) {
+	return store.putGraph(ctx, root, record, p.source, p.verified)
+}
+
+func (s *OCIStore) putGraph(ctx context.Context, root digest.Digest, record GraphRecord, source oras.Target, verified map[digest.Digest]v1.Descriptor) (v1.Descriptor, error) {
 	if s == nil || s.target == nil {
 		return v1.Descriptor{}, errors.New("nil cache store")
 	}
@@ -144,12 +169,8 @@ func (s *OCIStore) PutGraph(ctx context.Context, root digest.Digest, record Grap
 	if len(data) > maxGraphRecordBytes {
 		return v1.Descriptor{}, errors.New("graph cache record too large")
 	}
-	source, err := orasoci.New(layoutPath)
-	if err != nil {
-		return v1.Descriptor{}, err
-	}
 	graphs := graphImages(record)
-	if err := verifyGraphImages(ctx, source, graphs); err != nil {
+	if err := verifyPublicationGraphImages(ctx, source, graphs, verified); err != nil {
 		return v1.Descriptor{}, fmt.Errorf("verify graph result images: %w", err)
 	}
 	target, release, err := s.operationTarget(ctx)
@@ -378,6 +399,55 @@ func materializeGraphImages(ctx context.Context, target oras.Target, graphs []v1
 		}
 	}
 	return nil
+}
+
+// Publication may reuse verified leaves from a private immutable source. Image
+// metadata is still read and validated, including conflicting descriptor roles.
+func verifyPublicationGraphImages(ctx context.Context, source oras.Target, images []v1.Descriptor, verified map[digest.Digest]v1.Descriptor) error {
+	if verified == nil {
+		return verifyGraphImages(ctx, source, images)
+	}
+	if source == nil {
+		return errors.New("nil graph publication source")
+	}
+	pending := map[digest.Digest]v1.Descriptor{}
+	for _, image := range images {
+		if previous, ok := verified[image.Digest]; ok && !content.Equal(previous, image) {
+			return errors.New("graph image conflicts with previously verified descriptor")
+		}
+		if previous, ok := pending[image.Digest]; ok && !content.Equal(previous, image) {
+			return errors.New("graph image conflicts with payload descriptor")
+		}
+		descriptors, err := imageGraphDescriptors(ctx, source, image)
+		if err != nil {
+			return err
+		}
+		pending[image.Digest] = image
+		for _, descriptor := range descriptors {
+			if previous, ok := verified[descriptor.Digest]; ok && !sameGraphPayload(previous, descriptor) {
+				return errors.New("graph payload conflicts with previously verified descriptor")
+			}
+			if previous, ok := pending[descriptor.Digest]; ok && !sameGraphPayload(previous, descriptor) {
+				return errors.New("shared graph blob has conflicting descriptors")
+			}
+			if !isImageGraphLeaf(descriptor.MediaType) {
+				// Unknown and nested payloads keep the complete independent validation path.
+				return verifyGraphImages(ctx, source, images)
+			}
+			if _, ok := verified[descriptor.Digest]; !ok {
+				if _, ok := pending[descriptor.Digest]; !ok {
+					if err := verifyGraphBlob(ctx, source, descriptor); err != nil {
+						return err
+					}
+				}
+			}
+			pending[descriptor.Digest] = descriptor
+		}
+	}
+	for key, descriptor := range pending {
+		verified[key] = descriptor
+	}
+	return ctx.Err()
 }
 
 // Complete checkpoints commonly share most layers. Verify each shared blob

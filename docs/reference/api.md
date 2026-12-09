@@ -135,8 +135,10 @@ selected output state without exporting its complete root filesystem:
 
 Sources are absolute container paths, without globs or `..` components. The
 source's type determines whether a file or directory is copied. Destinations
-are fresh absolute paths on the service host, separate from inputs, stores,
-caches and other outputs. Directory exports reject special files and symlinks
+are fresh absolute paths on the service host, without parent (`..`) components,
+separate from inputs, stores, caches and other outputs. A parent component is
+rejected with `export N destination must not contain parent components` before
+execution. Directory exports reject special files and symlinks
 that do not resolve within the selected directory, including dangling links.
 Rootless exports strip setuid/setgid bits
 and xattrs, as full filesystem exports do. RUN-only secret, cache and live

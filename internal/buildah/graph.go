@@ -1077,7 +1077,7 @@ func (executor *graphExecutor) executePlanGraph(ctx context.Context, plan *plann
 				_, rootPortable := cacheablePackageRootMetadata(completion.result.root)
 				// A later checkpoint can normalize an unsupported root without
 				// removing the native instruction graph's cache barrier.
-				value.transient = value.transient || executor.options.Lifecycle.NoLayers || !rootPortable ||
+				value.transient = value.transient || executor.options.StreamStdin || executor.options.Lifecycle.NoLayers || !rootPortable ||
 					completion.result.state.graphEndpoint == nil && plannedFilesystemOperationCount(stage.Operations) != 0
 			}
 			request.reply <- instructionExecReply{result: value, err: err}
@@ -2063,7 +2063,9 @@ func (executor *graphExecutor) executePlanStage(ctx context.Context, builder *up
 	}
 	currentRoot := rootBaseline
 	_, rootPortable := cacheablePackageRootMetadata(currentRoot)
-	graphDisabled := !rootPortable
+	// Streamed input is not part of any cache identity, including descendants
+	// whose RUN may be hidden inside a component or inherited stage.
+	graphDisabled := !rootPortable || options.StreamStdin
 	if graphDisabled {
 		graphEndpoint = nil
 	}
@@ -2167,6 +2169,9 @@ func (executor *graphExecutor) executePlanStage(ctx context.Context, builder *up
 		}
 		for operationIndex, lowered := range operations {
 			if run, ok := lowered.(Run); ok {
+				if options.StreamStdin {
+					run.Stdin = os.Stdin
+				}
 				run.workerDirectory = options.workerDirectory
 				run.ContextIgnoreFile = options.IgnoreFile
 				run.contextPrepared = options.ContextPrepared

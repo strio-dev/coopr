@@ -164,6 +164,7 @@ func (executor *graphExecutor) executeGraphStageIsolated(ctx context.Context, pl
 
 	request := stageWorkerRequest{
 		workerExecutionOptions: workerExecutionOptions{
+			StreamStdin:       executor.options.StreamStdin,
 			StreamProgress:    executor.options.Progress != nil,
 			ExecutableOrigin:  executor.options.executableOrigin,
 			ProgressPrefix:    prepared.progressPrefix,

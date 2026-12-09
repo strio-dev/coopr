@@ -221,6 +221,9 @@ func Execute(ctx context.Context, program Program, options Options) (result Resu
 	if !initialized.Load() {
 		return Result{}, errors.New("coopr.InitReexec must be called at the start of main before Execute")
 	}
+	if err := buildah.ValidateRequiredCacheHit(true, options.Cache.RequireHit, options.Cache.NoCache, options.Cache.RegistryTo); err != nil {
+		return Result{}, err
+	}
 	network, _, err := buildah.NormalizeBuildNetworkOptions(options.Network, nil)
 	if err != nil {
 		return Result{}, fmt.Errorf("RUN network: %w", err)
@@ -299,7 +302,11 @@ func Execute(ctx context.Context, program Program, options Options) (result Resu
 			}
 		}
 	}
-	if err := buildah.ValidateFileExportResources(options.Output.Exports, exportResources...); err != nil {
+	if err := buildah.ValidateRequiredCacheHit(true, options.Cache.RequireHit, options.Cache.NoCache, options.Cache.RegistryTo); err != nil {
+		return Result{}, err
+	}
+	exports, err := buildah.ResolveFileExportResources(options.Output.Exports, exportResources...)
+	if err != nil {
 		return Result{}, err
 	}
 	var exportStates []StateID
@@ -331,7 +338,7 @@ func Execute(ctx context.Context, program Program, options Options) (result Resu
 	if options.Output.OCI != "" && options.Output.Filesystem != "" && pathsOverlap(options.Output.OCI, options.Output.Filesystem) {
 		return Result{}, errors.New("output destinations must not overlap")
 	}
-	for _, export := range options.Output.Exports {
+	for _, export := range exports {
 		if err := freshOutput(export.Destination); err != nil {
 			return Result{}, fmt.Errorf("selected export: %w", err)
 		}
@@ -342,7 +349,6 @@ func Execute(ctx context.Context, program Program, options Options) (result Resu
 	if err != nil {
 		return Result{}, fmt.Errorf("native execution defaults: %w", err)
 	}
-	exports := slices.Clone(options.Output.Exports)
 	if len(exportStates) != 0 {
 		stageIDs := make(map[string]string, len(program.States))
 		for index, state := range program.States {
@@ -379,6 +385,7 @@ func Execute(ctx context.Context, program Program, options Options) (result Resu
 	for i := range native.Exports {
 		if i < len(options.Output.Exports) {
 			native.Exports[i].State = options.Output.Exports[i].State
+			native.Exports[i].Destination = options.Output.Exports[i].Destination
 		}
 	}
 	if err != nil {

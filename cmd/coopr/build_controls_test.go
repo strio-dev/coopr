@@ -2,6 +2,7 @@ package main
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -223,5 +224,32 @@ func TestHiddenPullAliasesMatchNativePolicyAndConflicts(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestBuildCommandsShareControlConversionErrors(t *testing.T) {
+	for _, args := range [][]string{
+		{"--memory", "not-a-size"},
+		{"--mount", "type=bind"},
+		{"--build-context", "missing-value"},
+		{"--cache-from", "example.org/cache:tag"},
+		{"--cache-to", "type=local,src=wrong-direction"},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			var first string
+			for _, newCommand := range []func() *cobra.Command{newBuildCommand, newComponentBuildCommand} {
+				cmd := newCommand()
+				cmd.SetArgs(append([]string{definitionFile(t, "invalid definition that must not execute")}, args...))
+				err := cmd.Execute()
+				if err == nil || strings.Contains(err.Error(), "invalid definition") {
+					t.Fatalf("%s conversion returned %v", cmd.Name(), err)
+				}
+				if first == "" {
+					first = err.Error()
+				} else if err.Error() != first {
+					t.Fatalf("conversion errors differ: %q != %q", first, err)
+				}
+			}
+		})
 	}
 }

@@ -16,6 +16,15 @@ type CacheSpec struct {
 	Reference string `json:"reference"`
 }
 
+// ValidateRequiredCacheHit rejects contradictory public cache requests before
+// binding or opening any cache stores.
+func ValidateRequiredCacheHit(imageBuild, requireHit, noCache bool, registryTo []string) error {
+	if requireHit && (!imageBuild || noCache || len(registryTo) != 0) {
+		return errors.New("requireHit needs an image build with caching enabled and no registry cache writes")
+	}
+	return nil
+}
+
 // RegistryCacheSpecs validates bare repository names using the same native
 // normalization as frontend cache flags, without opening caches or stores.
 func RegistryCacheSpecs(repositories []string) ([]CacheSpec, error) {

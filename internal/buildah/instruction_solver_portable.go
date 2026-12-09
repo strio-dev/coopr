@@ -294,6 +294,7 @@ func (s *instructionSolver) publishPortable(ctx context.Context) (err error) {
 	sources := slices.Clone(p.sources)
 	p.mu.Unlock()
 	slices.Sort(roots)
+	publisher := cache.NewGraphPublisher(exports.layout)
 	for _, root := range roots {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -326,7 +327,13 @@ func (s *instructionSolver) publishPortable(ctx context.Context) (err error) {
 			if !ok {
 				continue
 			}
-			if _, err := store.PutGraph(ctx, root, record, layout); err != nil {
+			var publishErr error
+			if destination, ok := store.(*cache.OCIStore); ok {
+				_, publishErr = publisher.PutGraph(ctx, destination, root, record)
+			} else {
+				_, publishErr = store.PutGraph(ctx, root, record, layout)
+			}
+			if err := publishErr; err != nil {
 				p.cache.stats.Errors++
 				writeErr = errors.Join(writeErr, err)
 			} else {

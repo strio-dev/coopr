@@ -60,11 +60,18 @@ func newPackageResultCache(ctx context.Context, options PlanOptions) (*packageRe
 	for _, binding := range bindings {
 		var store cache.PackageStore
 		if binding.spec.Transport == "oci-layout" {
-			store, err = cache.NewLocalStore(ctx, binding.spec.Reference, dir, options.CacheTTL)
+			if binding.write {
+				store, err = cache.NewLocalStore(ctx, binding.spec.Reference, dir, options.CacheTTL)
+			} else {
+				store, err = cache.NewLocalReadOnlyStore(ctx, binding.spec.Reference, dir, options.CacheTTL)
+			}
 		} else {
 			store, err = cache.NewRegistryStore(options.Resolver, binding.spec.Reference, dir, options.CacheTTL)
 		}
 		if err != nil {
+			if errors.Is(err, cache.ErrMiss) && !binding.write {
+				continue
+			}
 			if ctx.Err() != nil {
 				_ = os.RemoveAll(dir)
 				return nil, ctx.Err()
@@ -323,6 +330,12 @@ func packageCacheExecutor(options PlanOptions, runtimeIdentity string) (string, 
 }
 
 func packageCacheKeys(ctx context.Context, options PlanOptions, plan *planner.Plan, stages []planner.Stage, outputs map[string]packageOutput, input *capturedContext) (map[string]cache.PackageKey, bool, error) {
+	// Stream bytes are deliberately outside every reusable result identity.
+	// Return no keys so neither aggregate lookup nor publication can use them,
+	// including the NoCache path which only suppresses cache reads.
+	if options.StreamStdin {
+		return nil, false, nil
+	}
 	for _, stage := range stages {
 		if stage.Kind != "from" || stage.InheritedOnBuildPlanned || strings.EqualFold(stage.Source, "scratch") {
 			continue

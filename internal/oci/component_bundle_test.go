@@ -285,3 +285,39 @@ func TestComponentBundleRejectsIncompleteAndCorruptInputs(t *testing.T) {
 		}
 	}
 }
+
+func TestComponentBundleInputStoreLifetime(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	fixture := captureBaleComponents(t)
+	input := filepath.Join(t.TempDir(), "input")
+	if _, err := fixture.client.Pull(t.Context(), fixture.bundle, input, bale.PullLocked); err != nil {
+		t.Fatal(err)
+	}
+	fixture.closeSource()
+	sources := newComponentBundleSources()
+	if err := sources.addLayout(t.Context(), fixture.client, input); err != nil {
+		t.Fatal(err)
+	}
+	if len(sources.captures) != 1 {
+		t.Fatalf("unexpected captures: %d", len(sources.captures))
+	}
+	capture := sources.captures[0]
+	repo := sources.repositories[fixture.name+"/child"]
+	if repo == nil {
+		t.Fatal("missing child repository")
+	}
+	if _, err := content.FetchAll(t.Context(), repo, fixture.child); err != nil {
+		t.Fatal(err)
+	}
+	root := bale.Root{Descriptor: capture.root, Store: capture.store}
+	if _, err := fixture.client.PlanPushRoot(t.Context(), root, nil, input, "coopr.invalid/preflight:bundle", bale.PushOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := sources.close(); err != nil {
+		t.Fatal(err)
+	}
+	if rc, err := capture.store.Fetch(t.Context(), capture.root); err == nil {
+		rc.Close()
+		t.Fatal("input store still open after component source cleanup")
+	}
+}

@@ -173,11 +173,18 @@ func newPortableImageCache(ctx context.Context, options PlanOptions, name string
 	for _, binding := range bindings {
 		var store instructionCacheStore
 		if binding.spec.Transport == "oci-layout" {
-			store, err = cache.NewLocalStore(ctx, binding.spec.Reference, dir, options.CacheTTL)
+			if binding.write {
+				store, err = cache.NewLocalStore(ctx, binding.spec.Reference, dir, options.CacheTTL)
+			} else {
+				store, err = cache.NewLocalReadOnlyStore(ctx, binding.spec.Reference, dir, options.CacheTTL)
+			}
 		} else {
 			store, err = cache.NewRegistryStore(options.Resolver, binding.spec.Reference, dir, options.CacheTTL)
 		}
 		if err != nil {
+			if errors.Is(err, cache.ErrMiss) && !binding.write {
+				continue
+			}
 			if ctx.Err() != nil {
 				return nil, errors.Join(ctx.Err(), os.RemoveAll(dir))
 			}

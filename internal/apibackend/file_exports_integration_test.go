@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/strio-dev/coopr"
 	"github.com/strio-dev/coopr/api"
 	"github.com/strio-dev/coopr/client"
 	"github.com/strio-dev/coopr/internal/buildah"
@@ -295,5 +296,48 @@ func TestSelectedFileExportsKeepAdmittedDestinationAfterAliasChanges(t *testing.
 				t.Fatalf("export followed changed alias: %v", err)
 			}
 		})
+	}
+}
+
+func TestDirectExecuteSelectedFileExportReceipt(t *testing.T) {
+	f := newNativeAPIFixture(t)
+	parent := filepath.Join(f.root, "reports")
+	alias := filepath.Join(f.root, "reports-alias")
+	if err := os.Mkdir(parent, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(parent, alias); err != nil {
+		t.Fatal(err)
+	}
+	r := f.request("direct", "", "shared")
+	r.Program.States[0].Operations = []api.Operation{
+		{Kind: "copy", Sources: []string{"busybox"}, Destination: "/report"},
+	}
+	p, err := program(*r.Program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requested := []api.FileExport{{State: "result", Source: "/report", Destination: filepath.Join(alias, "report")}}
+	opts := coopr.Options{
+		ContextDir: f.context, Store: coopr.StoreOptions(r.Options.Store),
+		Runtime: "crun", Isolation: "rootless", Network: "none",
+		Registry: coopr.RegistryOptions{SignaturePolicyPath: f.policy},
+		Output:   coopr.Output{Exports: slices.Clone(requested)},
+	}
+	result, err := coopr.Execute(t.Context(), p, opts)
+	if err != nil || len(result.Exports) != 1 {
+		t.Fatalf("direct export: %+v %v", result, err)
+	}
+	receipt := result.Exports[0]
+	if receipt.State != requested[0].State || receipt.Source != requested[0].Source || receipt.Destination != requested[0].Destination || receipt.Status != "passed" || !slices.Equal(opts.Output.Exports, requested) {
+		t.Fatalf("direct receipt or caller request changed: %+v, %+v", receipt, opts.Output.Exports)
+	}
+	actual, err := os.ReadFile(filepath.Join(parent, "report"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected, err := os.ReadFile(filepath.Join(f.context, "busybox"))
+	if err != nil || !bytes.Equal(actual, expected) {
+		t.Fatalf("direct export bytes differ: %v", err)
 	}
 }
