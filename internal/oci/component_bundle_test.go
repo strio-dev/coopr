@@ -317,7 +317,9 @@ func TestComponentBundleInputStoreLifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rc, err := capture.store.Fetch(t.Context(), capture.root); err == nil {
-		rc.Close()
+		if err := rc.Close(); err != nil {
+			t.Errorf("close unexpectedly open input store reader: %v", err)
+		}
 		t.Fatal("input store still open after component source cleanup")
 	}
 }
