@@ -6,7 +6,7 @@
 }:
 let
   inherit (pkgs) lib;
-  nixExporter = pkgs.callPackage ./exporter.nix { };
+  nixExporter = pkgs.callPackage ./exporter.nix { go_1_27 = coopr-static.go; };
   rootFiles = builtins.readDir ../.;
   rootGo = map (name: ../. + "/${name}") (
     lib.filter (name: rootFiles.${name} == "regular" && lib.hasSuffix ".go" name) (
@@ -101,5 +101,6 @@ pkgs.runCommand "coopr-release-sources" { } ''
   ${copyInputs}
   substitute ${./REBUILD.txt.in} "$out/REBUILD.txt" \
     --replace-fail '@hostSystem@' ${lib.escapeShellArg pkgs.stdenv.hostPlatform.system} \
+    --replace-fail '@goVersion@' ${lib.escapeShellArg coopr-static.go.version} \
     --replace-fail '@gpgmeVersion@' ${lib.escapeShellArg coopr-static.releaseLibraries.gpgme.version}
 ''

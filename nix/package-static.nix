@@ -1,5 +1,6 @@
 {
   pkgs,
+  go_1_27,
   version ? "dev",
 }:
 let
@@ -65,7 +66,7 @@ let
 in
 (pkgs.pkgsStatic.callPackage ./package.nix {
   inherit gpgme version;
-  inherit (pkgs) go_1_27;
+  inherit go_1_27;
 }).overrideAttrs
   (
     final: old: {

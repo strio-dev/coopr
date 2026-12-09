@@ -13,7 +13,8 @@ Its patch inventories describe the @hostSystem@ build;
 platform-specific patches for other targets are in the pinned Nixpkgs tree.
 Relative links work outside the Nix store. GCC sources are included for
 its distributed runtime libraries; general build tools such as the Go
-compiler are obtained through Nix rather than bundled here.
+compiler are obtained through Nix rather than bundled here. The packaged Coopr
+builds and development shells use Go @goVersion@, pinned in coopr/nix/go.nix.
 build-inputs/ contains the pinned Nix inputs, including Nixpkgs' package
 recipes and local patches. Fetched patches accompany their source packages.
 Permissively licensed Netavark and Aardvark Rust sources are not bundled;

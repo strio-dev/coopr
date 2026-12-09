@@ -11,8 +11,14 @@
   sourceUrl,
 }:
 let
-  libraryConsumer = pkgs.callPackage ./library.nix { inherit coopr; };
-  clientConsumer = pkgs.callPackage ./client.nix { inherit coopr; };
+  libraryConsumer = pkgs.callPackage ./library.nix {
+    inherit coopr;
+    go_1_27 = coopr.go;
+  };
+  clientConsumer = pkgs.callPackage ./client.nix {
+    inherit coopr;
+    go_1_27 = coopr.go;
+  };
   testTags = coopr.tags ++ [
     "dockerintegration"
     "cosignintegration"
@@ -222,7 +228,7 @@ in
       {
         src = coopr.testSource;
         nativeBuildInputs = [
-          pkgs.go_1_27
+          coopr.go
           pkgs.nixfmt
         ];
       }
