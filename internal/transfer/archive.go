@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/strio-dev/coopr/internal/buildah"
-	"github.com/strio-dev/coopr/internal/imagestore"
 	"github.com/strio-dev/coopr/internal/localstore"
 
 	securejoin "github.com/cyphar/filepath-securejoin"
@@ -93,7 +92,7 @@ func copyImageArchive(ctx context.Context, layoutPath string, root v1.Descriptor
 		return transferWithSequoiaHelper(ctx, "copy-archive", layoutPath, root, destination, opts, policy != nil, imagecopy.CopyAllImages)
 	}
 
-	source, err := imagestore.LayoutReference(layoutPath, root)
+	source, err := layoutImageReference(layoutPath, root, opts.PreserveDigests)
 	if err != nil {
 		return "", err
 	}
@@ -163,7 +162,7 @@ func copyImageArchive(ctx context.Context, layoutPath string, root v1.Descriptor
 		return "", err
 	}
 	defer cleanupSigners()
-	options := &imagecopy.Options{Signers: signers, SignBy: opts.Signing.SignBy, SignPassphrase: gpgPassphrase, SignBySigstorePrivateKeyFile: opts.Signing.SigstorePrivateKeyFile, SignSigstorePrivateKeyPassphrase: sigstorePassphrase, SourceCtx: system, DestinationCtx: system, PreserveDigests: system.OCIAcceptUncompressedLayers, ImageListSelection: imagecopy.CopyAllImages, ReportWriter: opts.ProgressWriter}
+	options := &imagecopy.Options{Signers: signers, SignBy: opts.Signing.SignBy, SignPassphrase: gpgPassphrase, SignBySigstorePrivateKeyFile: opts.Signing.SigstorePrivateKeyFile, SignSigstorePrivateKeyPassphrase: sigstorePassphrase, SourceCtx: system, DestinationCtx: system, PreserveDigests: opts.PreserveDigests || system.OCIAcceptUncompressedLayers, ImageListSelection: imagecopy.CopyAllImages, ReportWriter: opts.ProgressWriter}
 	if err := opts.Push.Apply(options); err != nil {
 		return "", err
 	}

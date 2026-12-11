@@ -62,6 +62,7 @@ type PushOptions = buildah.PushOptions
 
 type Options struct {
 	Push                PushOptions
+	PreserveDigests     bool      // Require an exact copy of the selected image in CopyRoot.
 	ProgressWriter      io.Writer `json:"-"`
 	signingOutput       io.Writer
 	ArchiveUncompressed *bool
@@ -640,7 +641,17 @@ func CopyRoot(ctx context.Context, kind oci.Kind, storeDir string, root v1.Descr
 }
 
 func copyRoot(ctx context.Context, kind oci.Kind, storeDir string, root v1.Descriptor, destination Destination, opts Options, preparedPolicy *signature.Policy) (_ string, retErr error) {
-	if kind == oci.Image {
+	if opts.PreserveDigests {
+		if opts.Push.ChangesManifest() {
+			return "", errors.New("manifest transformations are incompatible with preserving the source digest")
+		}
+		// Docker save/load uses a tar manifest and cannot retain the source
+		// distribution manifest, even if the copy itself reports its bytes.
+		if destination.Transport == "docker" || destination.Transport == "docker-daemon" || destination.Transport == "docker-archive" {
+			return "", fmt.Errorf("%s cannot preserve the source manifest digest", destination.Transport)
+		}
+		opts.Push.CompressionDefaultsResolved = true
+	} else if kind == oci.Image {
 		var err error
 		opts.Push, err = opts.Push.WithDefaults()
 		if err != nil {

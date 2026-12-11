@@ -3,6 +3,7 @@ package transfer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 
@@ -68,7 +69,7 @@ func copyImageDestination(ctx context.Context, layout string, root v1.Descriptor
 		return transferWithSequoiaHelper(ctx, "copy-destination", layout, root, destination, opts, policy != nil, imagecopy.CopyAllImages)
 	}
 
-	src, err := imagestore.LayoutReference(layout, root)
+	src, err := layoutImageReference(layout, root, opts.PreserveDigests)
 	if err != nil {
 		return "", err
 	}
@@ -105,6 +106,7 @@ func copyImageDestination(ctx context.Context, layout string, root v1.Descriptor
 		return "", err
 	}
 	system.BigFilesTemporaryDir = os.TempDir()
+	system.OCIAcceptUncompressedLayers = opts.PreserveDigests
 	if policy == nil {
 		policy, err = signature.DefaultPolicy(system)
 		if err != nil {
@@ -125,7 +127,7 @@ func copyImageDestination(ctx context.Context, layout string, root v1.Descriptor
 		return "", err
 	}
 	defer cleanupSigners()
-	options := &imagecopy.Options{Signers: signers, SourceCtx: system, DestinationCtx: system, ReportWriter: opts.ProgressWriter, ImageListSelection: imagecopy.CopyAllImages, SignBy: opts.Signing.SignBy, SignPassphrase: gpg, SignBySigstorePrivateKeyFile: opts.Signing.SigstorePrivateKeyFile, SignSigstorePrivateKeyPassphrase: sigstore}
+	options := &imagecopy.Options{Signers: signers, SourceCtx: system, DestinationCtx: system, PreserveDigests: opts.PreserveDigests, ReportWriter: opts.ProgressWriter, ImageListSelection: imagecopy.CopyAllImages, SignBy: opts.Signing.SignBy, SignPassphrase: gpg, SignBySigstorePrivateKeyFile: opts.Signing.SigstorePrivateKeyFile, SignSigstorePrivateKeyPassphrase: sigstore}
 	if err := opts.Push.Apply(options); err != nil {
 		return "", err
 	}
@@ -143,4 +145,38 @@ func copyImageDestination(ctx context.Context, layout string, root v1.Descriptor
 		return "", err
 	}
 	return destination.String() + "@" + digest.FromBytes(copied).String(), nil
+}
+
+func layoutImageReference(layout string, root v1.Descriptor, pinned bool) (types.ImageReference, error) {
+	ref, err := imagestore.LayoutReference(layout, root)
+	if err != nil || !pinned {
+		return ref, err
+	}
+	return pinnedLayoutReference{ImageReference: ref, root: root}, nil
+}
+
+type pinnedLayoutReference struct {
+	types.ImageReference
+	root v1.Descriptor
+}
+
+func (ref pinnedLayoutReference) NewImageSource(ctx context.Context, sys *types.SystemContext) (types.ImageSource, error) {
+	source, err := ref.ImageReference.NewImageSource(ctx, sys)
+	if err != nil {
+		return nil, err
+	}
+	return pinnedLayoutSource{ImageSource: source, root: ref.root}, nil
+}
+
+type pinnedLayoutSource struct {
+	types.ImageSource
+	root v1.Descriptor
+}
+
+func (s pinnedLayoutSource) GetManifest(ctx context.Context, instance *digest.Digest) ([]byte, string, error) {
+	data, mediaType, err := s.ImageSource.GetManifest(ctx, instance)
+	if err == nil && instance == nil && (int64(len(data)) != s.root.Size || s.root.Digest.Algorithm().FromBytes(data) != s.root.Digest) {
+		return nil, "", fmt.Errorf("OCI publication manifest does not match source digest %s", s.root.Digest)
+	}
+	return data, mediaType, err
 }

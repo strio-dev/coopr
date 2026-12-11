@@ -290,6 +290,7 @@ func publish(ctx context.Context, r api.Request, store buildah.StoreOptions, out
 			ref, err = publishDestination(ctx, parsed, func(ctx context.Context, target transfer.Destination) (string, error) {
 				options := transfer.Options{BuildStore: store, ComponentStoreDir: componentStore(p.ComponentStoreDir, r.Options.Store.GraphRoot), AuthFile: r.Options.Registry.AuthFile, CertDir: r.Options.Registry.CertDir, TLSVerify: r.Options.Registry.TLSVerify, SignaturePolicyPath: r.Options.Registry.SignaturePolicyPath, ProgressWriter: out}
 				if sourceDir != "" {
+					options.PreserveDigests = true
 					return transfer.CopyRoot(ctx, kind, sourceDir, sourceRoot, target, options)
 				}
 				return transfer.Copy(ctx, kind, p.Source, target, options)

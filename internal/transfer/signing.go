@@ -13,7 +13,6 @@ import (
 	"github.com/opencontainers/go-digest"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/strio-dev/coopr/internal/buildah"
-	"github.com/strio-dev/coopr/internal/imagestore"
 	"github.com/strio-dev/coopr/internal/oci"
 	"go.podman.io/common/pkg/retry"
 	imagecopy "go.podman.io/image/v5/copy"
@@ -122,7 +121,7 @@ func publishImage(ctx context.Context, layout string, root v1.Descriptor, destin
 	}); err != nil {
 		return "", err
 	}
-	src, err := imagestore.LayoutReference(layout, root)
+	src, err := layoutImageReference(layout, root, opts.PreserveDigests)
 	if err != nil {
 		return "", err
 	}

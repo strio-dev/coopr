@@ -21,6 +21,7 @@ import (
 	specs "github.com/opencontainers/image-spec/specs-go"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/strio-dev/coopr/api"
+	commonconfig "go.podman.io/common/pkg/config"
 )
 
 func publishOCIFixture(t *testing.T) (api.Request, v1.Descriptor, []byte) {
@@ -165,6 +166,7 @@ func TestPublishOCILayoutValidation(t *testing.T) {
 }
 
 func TestPublishOCILayoutPreservesRegistryManifest(t *testing.T) {
+	useZstdPublicationDefault(t)
 	r, root, manifest := publishOCIFixture(t)
 	server := httptest.NewServer(registry.New(registry.Logger(log.New(io.Discard, "", 0))))
 	t.Cleanup(server.Close)
@@ -201,5 +203,84 @@ func TestPublishOCILayoutPreservesRegistryManifest(t *testing.T) {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("publication used native store %s: %v", path, err)
 		}
+	}
+}
+
+func useZstdPublicationDefault(t *testing.T) {
+	t.Helper()
+	config, err := commonconfig.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	format, level := config.Engine.CompressionFormat, config.Engine.CompressionLevel
+	t.Cleanup(func() { config.Engine.CompressionFormat, config.Engine.CompressionLevel = format, level })
+	config.Engine.CompressionFormat, config.Engine.CompressionLevel = "zstd", new(3)
+}
+
+func TestPublishOCILayoutPreservesFilesystemManifest(t *testing.T) {
+	useZstdPublicationDefault(t)
+	for _, transport := range []string{"dir", "oci", "oci-archive"} {
+		t.Run(transport, func(t *testing.T) {
+			r, root, manifest := publishOCIFixture(t)
+			output := filepath.Join(t.TempDir(), "published")
+			policy := filepath.Join(t.TempDir(), "policy.json")
+			if err := os.WriteFile(policy, []byte(`{"default":[{"type":"insecureAcceptAnything"}]}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			r.Options.Registry.SignaturePolicyPath = policy
+			destination := transport + ":" + output
+			r.Publish.Destinations = []string{destination}
+			result, err := Execute(t.Context(), r, io.Discard, io.Discard)
+			if err != nil || len(result.Destinations) != 1 || result.Destinations[0].Reference != destination+"@"+root.Digest.String() {
+				t.Fatalf("publication=%+v err=%v", result, err)
+			}
+			blob := filepath.Join(v1.ImageBlobsDir, "sha256", root.Digest.Encoded())
+			var got []byte
+			switch transport {
+			case "dir":
+				got, err = os.ReadFile(filepath.Join(output, "manifest.json"))
+			case "oci":
+				got, err = os.ReadFile(filepath.Join(output, blob))
+			case "oci-archive":
+				file, openErr := os.Open(output)
+				if openErr != nil {
+					t.Fatal(openErr)
+				}
+				defer func() { _ = file.Close() }()
+				archive := tar.NewReader(file)
+				for {
+					header, nextErr := archive.Next()
+					if nextErr != nil {
+						err = nextErr
+						break
+					}
+					if filepath.Clean(header.Name) == blob {
+						got, err = io.ReadAll(archive)
+						break
+					}
+				}
+			}
+			if err != nil || !bytes.Equal(got, manifest) {
+				t.Fatalf("published manifest = %s, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestPublishOCILayoutRejectsDockerSaveDestinations(t *testing.T) {
+	r, _, _ := publishOCIFixture(t)
+	output := filepath.Join(t.TempDir(), "published.tar")
+	r.Publish.Destinations = []string{"docker-archive:" + output, "docker-daemon:example:tested"}
+	result, err := Execute(t.Context(), r, io.Discard, io.Discard)
+	if err == nil || len(result.Destinations) != len(r.Publish.Destinations) {
+		t.Fatalf("publication=%+v err=%v", result, err)
+	}
+	for _, destination := range result.Destinations {
+		if destination.Status != "failed" || !strings.Contains(destination.Error, "cannot preserve the source manifest digest") {
+			t.Fatalf("destination=%+v", destination)
+		}
+	}
+	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("incompatible publication created the archive: %v", err)
 	}
 }

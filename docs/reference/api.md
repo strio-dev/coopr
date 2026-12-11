@@ -250,7 +250,7 @@ storage/cache or filesystem destinations. Components retain their ordinary
 verified component-store publication path. `sourceDigest` is rejected for
 ordinary native/component sources.
 
-Publication preserves the selected manifest digest and uses the request's registry authentication, TLS and signature policy. Keep the source graph stable until publication completes. Missing content is an error; it is not recovered from a cache.
+Publication preserves the selected manifest digest and uses the request's registry authentication, TLS and signature policy. Host compression defaults do not apply to pinned publication. Docker daemon and Docker archive destinations use save/load format and cannot retain the selected manifest, so pinned publication rejects them. Keep the source graph stable until publication completes. Missing content is an error; it is not recovered from a cache.
 
 For filesystem destinations (`oci`, `oci-archive`, `dir`, `docker-archive`), the final absolute path must be unused and its parent must already exist. API publication transfers into a private sibling staging directory, then promotes the completed artifact without replacing any existing file, directory or symlink. A concurrent creator keeps its destination intact and that publication fails. Cancellation or transfer failure before promotion removes only the owned staging directory. Returned references use the requested destination rather than the staging path. This policy applies to API publication; ordinary CLI transfer behavior is unchanged.
 

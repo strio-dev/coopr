@@ -64,7 +64,8 @@ func TestManifestAppendPreservesNativeHandleAndHistoricalDigest(t *testing.T) {
 		if _, err := imagestore.FromStore(store).Tag(originalID, "combined-alias"); err != nil {
 			return err
 		}
-		if _, _, _, _, err := appendManifest(ctx, "combined", "oci", options, map[string]oci.StoredSelection{"linux/arm64": arm}); err != nil {
+		updatedRoot, _, _, _, err := appendManifest(ctx, "combined", "oci", options, map[string]oci.StoredSelection{"linux/arm64": arm})
+		if err != nil {
 			return err
 		}
 		external, err := imagestorage.Transport.NewStoreReference(store, nil, ppc.ImageID)
@@ -100,6 +101,10 @@ func TestManifestAppendPreservesNativeHandleAndHistoricalDigest(t *testing.T) {
 		}
 		if root.Digest != oldRoot.Digest || len(selected) != 1 || len(data) == 0 {
 			t.Fatalf("old index snapshot changed: %s, %+v", root.Digest, selected)
+		}
+		updated, _, updatedSelections, err := oci.StoredImageSelections(ctx, store, updatedRoot.Digest.String())
+		if err != nil || updated.Digest != updatedRoot.Digest || len(updatedSelections) != 2 {
+			t.Fatalf("updated index snapshot changed: %s, %+v, %v", updated.Digest, updatedSelections, err)
 		}
 		ids := map[digest.Digest]string{amd.Manifest.Digest: amd.ImageID}
 		if _, err := imagestore.FromStore(store).WriteStoredIndex(ctx, oldRoot, data, ids, "historical-copy"); err != nil {

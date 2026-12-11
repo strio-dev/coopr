@@ -233,8 +233,8 @@ func (s *Store) WriteStoredIndex(ctx context.Context, root v1.Descriptor, indexD
 }
 
 // UpdateStoredIndex updates a native manifest list without replacing its ID.
-// It returns the native image ID. The caller must hold the native
-// manifest-list locker for imageID.
+// The caller must hold the native manifest-list locker for imageID. If tag is
+// supplied, it must already refer to that ID.
 func (s *Store) UpdateStoredIndex(ctx context.Context, imageID string, root v1.Descriptor, indexData []byte, imageIDs map[digest.Digest]string, tag string) (string, error) {
 	if imageID == "" {
 		return "", errors.New("native image index ID is required")
@@ -431,10 +431,10 @@ func (s *Store) writeStoredIndex(ctx context.Context, existingID string, root v1
 			} else if !errors.Is(err, storage.ErrImageUnknown) {
 				return "", fmt.Errorf("inspect stored image child name %s: %w", canonical, err)
 			}
+			addedNames = append(addedNames, struct{ imageID, name string }{imageID, canonical.String()})
 			if err := s.backend.AddNames(imageID, []string{canonical.String()}); err != nil {
 				return "", fmt.Errorf("name stored image child %s: %w", child.Digest, err)
 			}
-			addedNames = append(addedNames, struct{ imageID, name string }{imageID, canonical.String()})
 		}
 		storageRef, err := imagestorage.Transport.NewStoreReference(s.backend, canonical, imageID)
 		if err != nil {
@@ -452,25 +452,22 @@ func (s *Store) writeStoredIndex(ctx context.Context, existingID string, root v1
 		}
 	}
 	if existingID != "" {
-		previous, err := s.backend.ImageBigData(existingID, storage.ImageDigestManifestBigDataNamePrefix)
+		rollbackFailed, err := updateNativeIndex(ctx, s.backend, list, existingID, name, root, indexData)
+		// If rollback could not restore the native records, their instance map
+		// may still refer to the newly added child names.
+		keepNames = err == nil || rollbackFailed
 		if err != nil {
-			return "", fmt.Errorf("read prior native image index: %w", err)
+			return "", err
 		}
-		previousDigest := digest.FromBytes(previous)
-		if err := s.backend.SetImageBigData(existingID, storage.ImageDigestManifestBigDataNamePrefix+"-"+previousDigest.String(), previous, func(data []byte) (digest.Digest, error) { return digest.FromBytes(data), nil }); err != nil {
-			return "", fmt.Errorf("preserve prior native image index: %w", err)
-		}
-		// SaveToImage can persist part of its instance map before returning an
-		// error; those native references must remain usable after an update.
-		keepNames = true
+		return existingID, nil
 	}
-	indexID, err := list.SaveToImage(s.backend, existingID, nil, root.MediaType)
+	indexID, err := list.SaveToImage(s.backend, "", nil, root.MediaType)
 	if err != nil {
 		return "", fmt.Errorf("save OCI image index to containers-storage: %w", err)
 	}
 	keepIndex := false
 	defer func() {
-		if !keepIndex && existingID == "" {
+		if !keepIndex {
 			_, cleanupErr := s.backend.DeleteImage(indexID, true)
 			retErr = errors.Join(retErr, cleanupErr)
 		}
