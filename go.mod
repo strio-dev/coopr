@@ -25,7 +25,7 @@ require (
 	github.com/sirupsen/logrus v1.10.2
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
-	github.com/strio-dev/bale v0.1.4-0.20261209201340-62825db90da7
+	github.com/strio-dev/bale v0.1.4-0.20261211231634-98784b24402f
 	go.podman.io/buildah v1.45.2
 	go.podman.io/common v0.69.2
 	go.podman.io/image/v5 v5.42.0
