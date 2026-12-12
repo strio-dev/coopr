@@ -225,21 +225,33 @@ var errStoredIndexRetry = errors.New("stored image index appeared during creatio
 // retagged without rewriting its data.
 func (s *Store) WriteStoredIndex(ctx context.Context, root v1.Descriptor, indexData []byte, imageIDs map[digest.Digest]string, tag string) (string, error) {
 	for {
-		result, err := s.writeStoredIndex(ctx, "", root, indexData, imageIDs, tag)
+		result, err := s.writeStoredIndex(ctx, "", root, indexData, imageIDs, tag, false)
 		if !errors.Is(err, errStoredIndexRetry) {
 			return result, err
 		}
 	}
 }
 
-// UpdateStoredIndex updates a native manifest list without replacing its ID.
-// The caller must hold the native manifest-list locker for imageID. If tag is
-// supplied, it must already refer to that ID.
+// UpdateStoredIndex updates a native manifest list in place and assigns tag
+// when supplied. The caller must hold the native manifest-list locker for imageID.
 func (s *Store) UpdateStoredIndex(ctx context.Context, imageID string, root v1.Descriptor, indexData []byte, imageIDs map[digest.Digest]string, tag string) (string, error) {
+	return s.updateStoredIndex(ctx, imageID, root, indexData, imageIDs, tag, false)
+}
+
+// UpdateTaggedStoredIndex updates the list that a caller selected by tag. The
+// caller must hold the native manifest-list locker for imageID.
+func (s *Store) UpdateTaggedStoredIndex(ctx context.Context, imageID string, root v1.Descriptor, indexData []byte, imageIDs map[digest.Digest]string, tag string) (string, error) {
+	if tag == "" {
+		return "", errors.New("native image index tag is required")
+	}
+	return s.updateStoredIndex(ctx, imageID, root, indexData, imageIDs, tag, true)
+}
+
+func (s *Store) updateStoredIndex(ctx context.Context, imageID string, root v1.Descriptor, indexData []byte, imageIDs map[digest.Digest]string, tag string, requireTagOwner bool) (string, error) {
 	if imageID == "" {
 		return "", errors.New("native image index ID is required")
 	}
-	return s.writeStoredIndex(ctx, imageID, root, indexData, imageIDs, tag)
+	return s.writeStoredIndex(ctx, imageID, root, indexData, imageIDs, tag, requireTagOwner)
 }
 
 // reuseStoredIndex takes the candidate image lock before the root lock, so
@@ -313,7 +325,7 @@ func (s *Store) reuseStoredIndex(ctx context.Context, root v1.Descriptor, indexD
 	return "", false, nil
 }
 
-func (s *Store) writeStoredIndex(ctx context.Context, existingID string, root v1.Descriptor, indexData []byte, imageIDs map[digest.Digest]string, tag string) (_ string, retErr error) {
+func (s *Store) writeStoredIndex(ctx context.Context, existingID string, root v1.Descriptor, indexData []byte, imageIDs map[digest.Digest]string, tag string, requireTagOwner bool) (_ string, retErr error) {
 	if s == nil || s.backend == nil {
 		return "", errors.New("image store is not initialized")
 	}
@@ -452,7 +464,7 @@ func (s *Store) writeStoredIndex(ctx context.Context, existingID string, root v1
 		}
 	}
 	if existingID != "" {
-		rollbackFailed, err := updateNativeIndex(ctx, s.backend, list, existingID, name, root, indexData)
+		rollbackFailed, err := updateNativeIndex(ctx, s.backend, list, existingID, name, root, indexData, requireTagOwner)
 		// If rollback could not restore the native records, their instance map
 		// may still refer to the newly added child names.
 		keepNames = err == nil || rollbackFailed

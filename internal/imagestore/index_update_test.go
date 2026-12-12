@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/opencontainers/go-digest"
@@ -13,6 +14,7 @@ import (
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/strio-dev/coopr/internal/imagestore"
 	"github.com/strio-dev/coopr/internal/oci"
+	"go.podman.io/common/libimage"
 	"go.podman.io/common/libimage/manifests"
 	"go.podman.io/storage"
 )
@@ -135,6 +137,128 @@ func TestUpdateStoredIndexRestoresLiveAliases(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUpdateStoredIndexRebindsRequestedAlias(t *testing.T) {
+	const tag = "localhost/live:latest"
+	writeFailure := errors.New("injected alias write failure")
+	for _, tc := range []struct {
+		name            string
+		bound           bool
+		failTagging     bool
+		requireTagOwner bool
+	}{
+		{name: "assign unused alias"},
+		{name: "move existing alias", bound: true},
+		{name: "remove partially assigned alias", failTagging: true},
+		{name: "restore prior alias owner", bound: true, failTagging: true},
+		{name: "reject stale tag selected for append", bound: true, requireTagOwner: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			store := testVFSStore(t)
+			backend := store.Backend
+			makeIndex := func(label string) (v1.Descriptor, []byte) {
+				t.Helper()
+				data, err := json.Marshal(v1.Index{
+					Versioned: specs.Versioned{SchemaVersion: 2}, MediaType: v1.MediaTypeImageIndex,
+					Manifests: []v1.Descriptor{}, Annotations: map[string]string{"fixture": label},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return oci.Descriptor(v1.MediaTypeImageIndex, data), data
+			}
+			before, beforeData := makeIndex("prior")
+			id, err := store.WriteStoredIndex(ctx, before, beforeData, nil, "retained")
+			if err != nil {
+				t.Fatal(err)
+			}
+			next, nextData := makeIndex("candidate")
+			var previousOwner string
+			if tc.bound {
+				previousOwner, err = store.WriteStoredIndex(ctx, next, nextData, nil, tag)
+				if err != nil || previousOwner == id {
+					t.Fatalf("prepare distinct alias owner = %q, %v", previousOwner, err)
+				}
+			}
+
+			updateStore := backend
+			if tc.failTagging {
+				updateStore = &faultingIndexAliasStore{Store: backend, id: id, tag: tag, err: writeFailure}
+			}
+			lock, err := manifests.LockerForImage(backend, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lock.Lock()
+			update := imagestore.FromStore(updateStore).UpdateStoredIndex
+			if tc.requireTagOwner {
+				update = imagestore.FromStore(updateStore).UpdateTaggedStoredIndex
+			}
+			gotID, err := update(ctx, id, next, nextData, nil, tag)
+			lock.Unlock()
+
+			wantOwner, wantDefault := id, nextData
+			if tc.failTagging {
+				if gotID != "" || !errors.Is(err, writeFailure) {
+					t.Fatalf("failed update ID=%q err=%v", gotID, err)
+				}
+				wantOwner, wantDefault = previousOwner, beforeData
+			} else if tc.requireTagOwner {
+				if gotID != "" || err == nil || !strings.Contains(err.Error(), "moved from") {
+					t.Fatalf("stale alias update ID=%q err=%v", gotID, err)
+				}
+				wantOwner, wantDefault = previousOwner, beforeData
+			} else if err != nil || gotID != id {
+				t.Fatalf("update ID=%q err=%v want=%q", gotID, err, id)
+			} else {
+				native, err := libimage.RuntimeFromStore(backend, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				historical, _, err := native.LookupImage("localhost/live@"+before.Digest.String(), &libimage.LookupImageOptions{ManifestList: true})
+				if err != nil || historical.ID() != id {
+					t.Fatalf("native historical lookup = %v, %v; want %s", historical, err, id)
+				}
+			}
+			alias, err := backend.Image(tag)
+			if wantOwner == "" {
+				if !errors.Is(err, storage.ErrImageUnknown) {
+					t.Fatalf("failed update left an initially unused alias: %v", err)
+				}
+			} else if err != nil || alias.ID != wantOwner {
+				t.Fatalf("alias owner = %+v, %v; want %s", alias, err, wantOwner)
+			}
+			retained, err := backend.Image("localhost/retained:latest")
+			if err != nil || retained.ID != id {
+				t.Fatalf("independent alias = %+v, %v; want %s", retained, err, id)
+			}
+			for key, want := range map[string][]byte{
+				storage.ImageDigestBigDataKey: wantDefault,
+				storage.ImageDigestManifestBigDataNamePrefix + "-" + before.Digest.String(): beforeData,
+			} {
+				data, err := backend.ImageBigData(id, key)
+				if err != nil || !bytes.Equal(data, want) {
+					t.Fatalf("index record %q = %s, %v; want %s", key, data, err, want)
+				}
+			}
+		})
+	}
+}
+
+type faultingIndexAliasStore struct {
+	storage.Store
+	id, tag string
+	err     error
+}
+
+func (s *faultingIndexAliasStore) AddNames(id string, names []string) error {
+	err := s.Store.AddNames(id, names)
+	if err == nil && id == s.id && slices.Contains(names, s.tag) {
+		return s.err
+	}
+	return err
 }
 
 type faultingIndexStore struct {

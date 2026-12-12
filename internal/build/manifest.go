@@ -186,7 +186,7 @@ func appendManifest(ctx context.Context, name, format string, store buildah.Stor
 			result[key] = selection
 		}
 		if existingID != "" {
-			imageID, err = imagestore.FromStore(backend).UpdateStoredIndex(ctx, existingID, root, data, imageIDs, name)
+			imageID, err = imagestore.FromStore(backend).UpdateTaggedStoredIndex(ctx, existingID, root, data, imageIDs, name)
 		} else {
 			imageID, err = imagestore.FromStore(backend).WriteStoredIndex(ctx, root, data, imageIDs, name)
 		}

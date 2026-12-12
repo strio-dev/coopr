@@ -29,7 +29,14 @@ func (s *stageIndexStore) CreateImage(id string, _ []string, _, _ string, option
 // has no multi-record transaction or big-data deletion API. Stage the records
 // and restore every attempted live write on failure, including a write that
 // returned an error after changing its data file.
-func updateNativeIndex(ctx context.Context, store storage.Store, list manifests.List, id, name string, root v1.Descriptor, data []byte) (rollbackFailed bool, retErr error) {
+func updateNativeIndex(ctx context.Context, store storage.Store, list manifests.List, id, name string, root v1.Descriptor, data []byte, requireTagOwner bool) (rollbackFailed bool, retErr error) {
+	previousOwner, err := indexAliasOwner(store, name)
+	if err != nil {
+		return false, err
+	}
+	if requireTagOwner && previousOwner != id {
+		return false, fmt.Errorf("native index alias %q moved from %s to %q", name, id, previousOwner)
+	}
 	staged := &stageIndexStore{Store: store}
 	if _, err := list.SaveToImage(staged, id, nil, root.MediaType); err != nil {
 		return false, fmt.Errorf("prepare native image index: %w", err)
@@ -104,23 +111,81 @@ func updateNativeIndex(ctx context.Context, store storage.Store, list manifests.
 	if !bytes.Equal(stored, data) {
 		return false, fmt.Errorf("native index %s differs from source manifest", root.Digest)
 	}
-	// The invoking tag is already on this ID. Leave its aliases in place
-	// and reject a concurrent retag before committing the updated digest.
-	if name != "" {
-		image, err := store.Image(name)
-		if err != nil {
-			return false, fmt.Errorf("verify native index alias %q: %w", name, err)
-		}
-		if image.ID != id {
-			return false, fmt.Errorf("native index alias %q moved from %s to %s", name, id, image.ID)
-		}
+	if err := verifyIndexAliasOwner(store, name, previousOwner); err != nil {
+		return false, err
 	}
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	// This is the commit point. A storage error here may leave a complete
-	// immutable blob, but still rolls back the live manifest and its maps.
-	return false, retainIndexDigest(store, id, root.Digest, data)
+	// Storage cannot remove individual big-data entries. If a later tag
+	// operation fails, rollback restores the live records and the complete
+	// digest snapshot can remain addressable.
+	if err := retainIndexDigest(store, id, root.Digest, data); err != nil {
+		return false, err
+	}
+	if name == "" || previousOwner == id {
+		return false, nil
+	}
+
+	// Move an explicit alias only after the exact index and its children are
+	// ready. A failed name write can have changed the native name map already.
+	if err := verifyIndexAliasOwner(store, name, previousOwner); err != nil {
+		return false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := store.AddNames(id, []string{name}); err != nil {
+		return false, errors.Join(fmt.Errorf("tag native index %q: %w", name, err), restoreIndexAlias(store, name, id, previousOwner))
+	}
+	return false, nil
+}
+
+func indexAliasOwner(store storage.Store, name string) (string, error) {
+	if name == "" {
+		return "", nil
+	}
+	image, err := store.Image(name)
+	if errors.Is(err, storage.ErrImageUnknown) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("look up native index alias %q: %w", name, err)
+	}
+	return image.ID, nil
+}
+
+func verifyIndexAliasOwner(store storage.Store, name, expected string) error {
+	owner, err := indexAliasOwner(store, name)
+	if err != nil {
+		return err
+	}
+	if owner != expected {
+		return fmt.Errorf("native index alias %q moved from %q to %q", name, expected, owner)
+	}
+	return nil
+}
+
+func restoreIndexAlias(store storage.Store, name, id, previousOwner string) error {
+	owner, err := indexAliasOwner(store, name)
+	if err == nil {
+		switch owner {
+		case previousOwner:
+			return nil
+		case id:
+			if previousOwner == "" {
+				err = store.RemoveNames(id, []string{name})
+			} else {
+				err = store.AddNames(previousOwner, []string{name})
+			}
+		default:
+			err = fmt.Errorf("alias now belongs to %q", owner)
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("restore native index alias %q: %w", name, err)
+	}
+	return nil
 }
 
 func retainIndexDigest(store storage.Store, id string, d digest.Digest, data []byte) error {
