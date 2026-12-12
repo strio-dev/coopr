@@ -12,7 +12,7 @@
   src = coopr.testSource;
   modRoot = "examples/library";
   # The local Coopr replacement is vendored, so source edits also change this hash.
-  vendorHash = "sha256-fivOvv+ZAxkQ9D0Tn4evcZf8m37O5iWxas/lRyyjfOI=";
+  vendorHash = "sha256-lj/vqMTCk/k3mXwfcCYABUTYXjEiYbqWP8YJi+Dgs9E=";
   subPackages = [ "." ];
   inherit (coopr) tags nativeBuildInputs buildInputs;
   env.CGO_ENABLED = "1";

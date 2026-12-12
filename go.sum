@@ -351,8 +351,8 @@ github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+
 github.com/stretchr/testify v1.3.0/go.mod h1:M5WIy9Dh21IEIfnGCwXGc5bZfKNJtfHm1UVUgZn+9EI=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
-github.com/strio-dev/bale v0.1.4-0.20261211231634-98784b24402f h1:MR2qncxTy3J2AEjhUa6X+Yt00CEOmn00/6CTgFn81l4=
-github.com/strio-dev/bale v0.1.4-0.20261211231634-98784b24402f/go.mod h1:6kz8w4UVLeNxxpLyEP/yvxNhYY/AcQCzdsU10uURbKo=
+github.com/strio-dev/bale v0.1.4-0.20261212001658-714f3362c9f0 h1:b0IIcTZcB9c0A3tXNFIX/V72j3yUnxjKxrqi+Z2F3gE=
+github.com/strio-dev/bale v0.1.4-0.20261212001658-714f3362c9f0/go.mod h1:6kz8w4UVLeNxxpLyEP/yvxNhYY/AcQCzdsU10uURbKo=
 github.com/sylabs/sif/v2 v2.24.2 h1:rdkFf6z3xLC6yKweU7S9marlKfkS91Ht0ruIri6YWFY=
 github.com/sylabs/sif/v2 v2.24.2/go.mod h1:bbrkk0JhTX+xNJcnUtmDkivoO2r4DGWM3LxNR0U2ooA=
 github.com/tchap/go-patricia/v2 v2.3.3 h1:xfNEsODumaEcCcY3gI0hYPZ/PcpVv5ju6RMAhgwZDDc=
